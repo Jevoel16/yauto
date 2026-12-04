@@ -29,3 +29,40 @@ What must stay true:
 - Local files are only deleted on `uploaded → cleaned`, so a video is never lost before YouTube has it.
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
 - An item stuck in `uploading` after a crash may already be on YouTube. It is retried, which can create a duplicate. That's rarer and easier to fix than losing a video.
+
+## Dashboard panel load
+
+Owner: `public/machines.js` (`loadTransition`). One per panel: the schedule and the Partner Program numbers.
+
+| State     | Data    | Screen                            |
+| --------- | ------- | --------------------------------- |
+| `loading` |         | Skeleton rows that reserve room   |
+| `ready`   | `data`  | The list or the scrubber bars     |
+| `empty`   |         | "Nothing lined up." message       |
+| `failed`  | `error` | Error text and a Try again button |
+
+| From                         | Event               | To        |
+| ---------------------------- | ------------------- | --------- |
+| `loading`                    | `LOADED` (empty)    | `empty`   |
+| `loading`                    | `LOADED` (has data) | `ready`   |
+| `loading`                    | `FAILED`            | `failed`  |
+| `ready`, `empty` or `failed` | `RELOAD`            | `loading` |
+
+## Dashboard action
+
+Owner: `public/machines.js` (`actionTransition`). Upload next and Retry share it, so only one change runs at a time and every button is disabled while it does. The server also refuses a second upload with 409.
+
+| State     | Data    | Screen                                  |
+| --------- | ------- | --------------------------------------- |
+| `idle`    |         | Nothing                                 |
+| `sending` | `label` | "Uploading 001-recap.mp4…", buttons off |
+| `done`    | `lines` | What the upload or retry printed        |
+| `failed`  | `error` | The error message                       |
+
+| From                       | Event    | To        |
+| -------------------------- | -------- | --------- |
+| `idle`, `done` or `failed` | `SEND`   | `sending` |
+| `sending`                  | `DONE`   | `done`    |
+| `sending`                  | `FAILED` | `failed`  |
+
+Any other pair throws in both machines.

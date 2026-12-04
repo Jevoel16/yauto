@@ -1,0 +1,125 @@
+import { afterEach, test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { Config } from '../src/config.ts';
+import { saveState } from '../src/queue/queue.ts';
+import { checkRequest, createDashboard } from '../src/web/server.ts';
+
+const ok = { method: 'GET', host: '127.0.0.1:5317', origin: undefined, contentType: undefined };
+const post = {
+  method: 'POST',
+  host: '127.0.0.1:5317',
+  origin: 'http://127.0.0.1:5317',
+  contentType: 'application/json',
+};
+
+test('checkRequest allows the dashboard’s own requests', () => {
+  assert.equal(checkRequest(ok, 5317), null);
+  assert.equal(checkRequest({ ...ok, host: 'localhost:5317' }, 5317), null);
+  assert.equal(checkRequest(post, 5317), null);
+});
+
+test('checkRequest refuses a foreign Host', () => {
+  assert.equal(checkRequest({ ...ok, host: 'evil.test:5317' }, 5317), 'Unknown host.');
+  assert.equal(checkRequest({ ...ok, host: undefined }, 5317), 'Unknown host.');
+});
+
+test('checkRequest refuses POSTs from other origins or without JSON', () => {
+  assert.match(checkRequest({ ...post, origin: 'https://evil.test' }, 5317) ?? '', /dashboard/);
+  assert.match(checkRequest({ ...post, origin: undefined }, 5317) ?? '', /dashboard/);
+  assert.equal(checkRequest({ ...post, contentType: 'text/plain' }, 5317), 'Send JSON.');
+  assert.equal(checkRequest({ ...post, method: 'DELETE' }, 5317), 'Method not allowed.');
+});
+
+let close: (() => void) | undefined;
+afterEach(() => {
+  close?.();
+  mock.restoreAll();
+});
+
+async function start(files: Record<string, string> = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'yt-web-'));
+  const queueDir = join(dir, 'queue');
+  const tokenPath = join(dir, 'token.json');
+  await writeFile(
+    tokenPath,
+    JSON.stringify({ accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 }),
+  );
+  await mkdir(queueDir);
+  for (const [name, body] of Object.entries(files)) await writeFile(join(queueDir, name), body);
+  const config: Config = { clientId: 'id', clientSecret: 's', port: 0, queueDir, tokenPath };
+
+  // Keep a handle on the real fetch: the YouTube stub must not catch the test's own requests.
+  const realFetch = globalThis.fetch;
+  const server = createDashboard(config, () => {});
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  close = () => server.close();
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = (path: string, body?: unknown) =>
+    realFetch(base + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  return { config, call };
+}
+
+test('GET /api/queue lists entries with their slot', async () => {
+  const { call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
+  const res = await call('/api/queue');
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { entries: { name: string; slot: number }[] };
+  assert.deepEqual(
+    body.entries.map((e) => [e.name, e.slot]),
+    [['a.mp4', 0]],
+  );
+});
+
+test('the page and its scripts are served with a CSP; other paths are 404', async () => {
+  const { call } = await start();
+  const page = await call('/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+  assert.equal((await call('/../package.json')).status, 404);
+});
+
+test('retrying a video that has not failed returns the error shape', async () => {
+  const { call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
+  const res = await call('/api/retry', { name: 'a.mp4' });
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: 'a.mp4 is queued, not failed.' });
+});
+
+test('retry puts a failed video back in the queue', async () => {
+  const { config, call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
+  await saveState(config.queueDir, { 'a.mp4': { status: 'failed', attempts: 3, error: 'Bad' } });
+  const res = await call('/api/retry', { name: 'a.mp4' });
+  assert.deepEqual(await res.json(), { lines: ['a.mp4 is back in the queue.'] });
+});
+
+test('a second upload while one is running gets 409', async () => {
+  const { call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('uploadType=resumable')) {
+      await held;
+      return new Response(null, { status: 200, headers: { location: 'https://upload.test/s1' } });
+    }
+    if (url === 'https://upload.test/s1') return Response.json({ id: 'vid1' });
+    throw new Error(`Unexpected request to ${url}`);
+  });
+
+  const first = call('/api/upload', {});
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const second = await call('/api/upload', {});
+  assert.equal(second.status, 409);
+
+  release();
+  const done = (await (await first).json()) as { lines: string[] };
+  assert.ok(done.lines.includes('Uploaded: https://youtu.be/vid1'));
+});

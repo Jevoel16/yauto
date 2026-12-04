@@ -27,6 +27,7 @@ I make anime recap and ranking videos for my channel. I built this so I can reco
 - Retries a failed or interrupted upload up to 3 times, then waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
 - Shows subscribers, watch hours, Shorts views and uploads against both monetization tiers.
+- A local dashboard shows the upload schedule day by day and the Partner Program numbers, with buttons to upload the next video and retry a stuck one.
 - Runs daily from Windows Task Scheduler.
 
 ## Tech Stack
@@ -38,6 +39,9 @@ Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v
 ```mermaid
 flowchart LR
   Task[Task Scheduler] --> CLI[cli.ts]
+  CLI --> Web[web/server.ts]
+  Browser[Dashboard page] --> Web
+  Web --> Services
   CLI --> Services[services/]
   Services --> Queue[(queue folder + state.json)]
   Services --> Auth[auth/oauth.ts]
@@ -45,7 +49,7 @@ flowchart LR
   Services --> FF[ffmpeg]
 ```
 
-The upload lifecycle is a small state machine: [docs/state-machines.md](docs/state-machines.md).
+The upload lifecycle and the dashboard's loading and action states are small state machines: [docs/state-machines.md](docs/state-machines.md). Security notes for the dashboard are in [docs/security.md](docs/security.md).
 
 ## Getting Started
 
@@ -66,13 +70,13 @@ Set the variables in `.env`, using `.env.example` as the template.
 <details>
 <summary>Variables</summary>
 
-| Name               | Required | Default               | What it is                          |
-| ------------------ | -------- | --------------------- | ----------------------------------- |
-| `YT_CLIENT_ID`     | yes      |                       | OAuth client ID (Desktop app)       |
-| `YT_CLIENT_SECRET` | yes      |                       | OAuth client secret                 |
-| `PORT`             | no       | `5317`                | Local port for the sign-in callback |
-| `QUEUE_DIR`        | no       | `queue`               | Folder with the videos to upload    |
-| `TOKEN_PATH`       | no       | `tokens/youtube.json` | Where the sign-in token is saved    |
+| Name               | Required | Default               | What it is                               |
+| ------------------ | -------- | --------------------- | ---------------------------------------- |
+| `YT_CLIENT_ID`     | yes      |                       | OAuth client ID (Desktop app)            |
+| `YT_CLIENT_SECRET` | yes      |                       | OAuth client secret                      |
+| `PORT`             | no       | `5317`                | Local port for sign-in and the dashboard |
+| `QUEUE_DIR`        | no       | `queue`               | Folder with the videos to upload         |
+| `TOKEN_PATH`       | no       | `tokens/youtube.json` | Where the sign-in token is saved         |
 
 </details>
 
@@ -100,11 +104,14 @@ queue/
 Then:
 
 ```powershell
+npm run dev -- dashboard
 npm run dev -- upload
 npm run dev -- queue
 npm run dev -- status
 npm run dev -- shorts videos\frieren-recap.mp4 1:20 2:05
 ```
+
+`dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
 
 Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`). To upload every day, see [docs/scheduling.md](docs/scheduling.md).
 
@@ -126,11 +133,12 @@ Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), 
 <details>
 <summary>Project structure</summary>
 
-| Folder  | What's in it                                   |
-| ------- | ---------------------------------------------- |
-| `src/`  | CLI, services, queue, YouTube and auth modules |
-| `test/` | `node:test` tests                              |
-| `docs/` | Setup, scheduling, decisions and growth notes  |
+| Folder    | What's in it                                                     |
+| --------- | ---------------------------------------------------------------- |
+| `src/`    | CLI, dashboard server, services, queue, YouTube and auth modules |
+| `public/` | Dashboard page: HTML, CSS and browser JavaScript                 |
+| `test/`   | `node:test` tests                                                |
+| `docs/`   | Setup, scheduling, decisions and growth notes                    |
 
 </details>
 

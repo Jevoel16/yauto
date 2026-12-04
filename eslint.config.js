@@ -5,4 +5,15 @@ export default tseslint.config(
   { ignores: ['dist/', 'node_modules/', 'queue/', 'tokens/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    files: ['public/**/*.js'],
+    languageOptions: {
+      globals: {
+        window: 'readonly',
+        document: 'readonly',
+        localStorage: 'readonly',
+        fetch: 'readonly',
+      },
+    },
+  },
 );

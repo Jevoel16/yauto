@@ -4,11 +4,15 @@ import { runAuthFlow } from './auth/oauth.ts';
 import { uploadNext } from './services/upload-next.ts';
 import { retryItem, showProgress, showQueue } from './services/report.ts';
 import { cutShort } from './services/cut-short.ts';
+import { startDashboard } from './web/server.ts';
 
-const HELP = `Usage: npm run dev -- <command>
+const HELP = `Yauto
+
+Usage: npm run dev -- <command>
 
 Commands:
   auth                       Sign in to YouTube (once)
+  dashboard                  Open the queue and progress in your browser
   upload                     Upload the next video in the queue, then delete it locally
   queue                      List the queue and each video's status
   retry <video>              Put a video that failed 3 times back in the queue
@@ -36,6 +40,8 @@ async function main(args: string[]): Promise<void> {
     case 'retry':
       if (!rest[0]) throw new AppError('Usage: retry <video file name>');
       return retryItem(config, rest[0], log);
+    case 'dashboard':
+      return startDashboard(config, log);
     case 'status':
       return showProgress(config, log);
     case 'shorts': {

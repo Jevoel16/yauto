@@ -33,3 +33,9 @@
 
 - Choice: `npm run dev` runs the `.ts` files directly with Node 26; `tsc` is used for type checks and for the `dist/` build the scheduled task runs.
 - Trade-off: only erasable TypeScript syntax is allowed (no enums or namespaces).
+
+## node:http dashboard instead of a framework
+
+- Options: Express or a frontend framework, or `node:http` serving one HTML page and four JSON routes.
+- Choice: `node:http` and plain browser JavaScript. It's one page that reads the same services the CLI uses, so no new dependency or build step.
+- Trade-off: routing and body parsing are written by hand in `src/web/server.ts`. If the dashboard grows past a few pages, a framework would be worth it.
