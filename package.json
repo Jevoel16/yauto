@@ -1,5 +1,5 @@
 {
-  "name": "youtube-auto",
+  "name": "yauto",
   "version": "0.0.0",
   "private": true,
   "description": "Uploads one of your own videos to YouTube each day, cuts Shorts and tracks progress toward monetization.",

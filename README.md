@@ -1,10 +1,10 @@
 <a id="top"></a>
 
-<h1 align="center">youtube-auto</h1>
+<h1 align="center">Yauto</h1>
 <p align="center">Uploads one of my own videos to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
 
 <p align="center">
-  <a href="https://github.com/Jevoel16/youtube-auto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/youtube-auto/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
+  <a href="https://github.com/Jevoel16/yauto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/yauto/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
   <img src="https://img.shields.io/badge/version-0.0.0-blue?style=flat" alt="Version 0.0.0">
   <img src="https://img.shields.io/badge/platform-Windows%20CLI-lightgrey?style=flat" alt="Platform: Windows CLI">
   <img src="https://img.shields.io/badge/Node.js-26-green?style=flat" alt="Node.js 26">
@@ -56,8 +56,8 @@ The upload lifecycle and the dashboard's loading and action states are small sta
 Needs Node.js 26 and a Google Cloud OAuth client ([docs/setup.md](docs/setup.md)).
 
 ```powershell
-git clone https://github.com/Jevoel16/youtube-auto.git
-cd youtube-auto
+git clone https://github.com/Jevoel16/yauto.git
+cd yauto
 npm install
 copy .env.example .env
 npm run dev -- auth
