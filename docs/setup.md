@@ -5,7 +5,7 @@ The app talks to YouTube through your own Google Cloud project. This takes about
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project, e.g. `youtube-auto`.
 2. Under **APIs & Services > Library**, enable **YouTube Data API v3** and **YouTube Analytics API**.
 3. Under **Google Auth Platform > Branding**, fill in the app name and your email. Pick **External** as the audience.
-4. Under **Audience**, add your own Google account as a test user.
+4. Under **Audience > Test users**, add the Google account you sign in with. If you skip this, sign-in stops at "Access blocked: ... has not completed the Google verification process" (Error 403: access_denied). If the channel is a Brand Account, add the personal account that manages it.
 5. Under **Data Access**, add these scopes:
    - `https://www.googleapis.com/auth/youtube.upload`
    - `https://www.googleapis.com/auth/youtube.readonly`
