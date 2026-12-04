@@ -239,6 +239,7 @@ main {
   margin-bottom: var(--s5);
 
   & p {
+    min-height: 1.5em;
     margin-top: var(--s1);
     font-variant-numeric: tabular-nums;
   }
@@ -301,6 +302,8 @@ main {
 
 #schedule {
   container-type: inline-size;
+  /* Fits the skeleton, the empty message and a short queue, so the section below stays put. */
+  min-height: 9rem;
 }
 
 .schedule {
@@ -424,6 +427,15 @@ main {
 .progress-section {
   display: grid;
   gap: var(--s5);
+
+  & h2 + p {
+    margin-top: var(--s1);
+  }
+}
+
+/* The height of one tier card, held before the script and the numbers arrive. */
+#progress {
+  min-height: 27.5rem;
 }
 
 .tiers {
@@ -440,6 +452,10 @@ main {
   border-radius: var(--r2);
   background: var(--raise);
   box-shadow: var(--shadow);
+}
+
+.tier-placeholder {
+  min-height: 27.5rem;
 }
 
 .tier-head {

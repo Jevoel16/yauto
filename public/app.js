@@ -159,7 +159,7 @@ function renderSchedule() {
   let summary = '';
   switch (q.status) {
     case LoadStatus.LOADING:
-      box.replaceChildren(skeleton(4));
+      box.replaceChildren(skeleton(2));
       break;
     case LoadStatus.EMPTY:
       box.replaceChildren(
@@ -272,7 +272,15 @@ function renderProgress() {
   box.setAttribute('aria-busy', String(p.status === LoadStatus.LOADING));
   switch (p.status) {
     case LoadStatus.LOADING:
-      box.replaceChildren(skeleton(6));
+      // Two empty cards the size of the real ones, so nothing below jumps when the numbers arrive.
+      box.replaceChildren(
+        h(
+          'div',
+          { class: 'tiers', 'aria-hidden': 'true' },
+          h('div', { class: 'tier tier-placeholder' }),
+          h('div', { class: 'tier tier-placeholder' }),
+        ),
+      );
       break;
     case LoadStatus.EMPTY:
     case LoadStatus.READY:
