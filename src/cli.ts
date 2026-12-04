@@ -1,0 +1,56 @@
+import { loadConfig } from './config.ts';
+import { AppError } from './errors.ts';
+import { runAuthFlow } from './auth/oauth.ts';
+import { uploadNext } from './services/upload-next.ts';
+import { retryItem, showProgress, showQueue } from './services/report.ts';
+import { cutShort } from './services/cut-short.ts';
+
+const HELP = `Usage: npm run dev -- <command>
+
+Commands:
+  auth                       Sign in to YouTube (once)
+  upload                     Upload the next video in the queue, then delete it locally
+  queue                      List the queue and each video's status
+  retry <video>              Put a video that failed 3 times back in the queue
+  status                     Show progress toward monetization
+  shorts <video> <start> <end>
+                             Cut a vertical Short (e.g. shorts ep1.mp4 1:20 2:05)`;
+
+const log = (line: string) => console.log(line);
+
+async function main(args: string[]): Promise<void> {
+  const [command, ...rest] = args;
+  if (!command || command === 'help' || command === '--help') {
+    log(HELP);
+    return;
+  }
+
+  const config = loadConfig();
+  switch (command) {
+    case 'auth':
+      return runAuthFlow(config, log);
+    case 'upload':
+      return uploadNext(config, log);
+    case 'queue':
+      return showQueue(config, log);
+    case 'retry':
+      if (!rest[0]) throw new AppError('Usage: retry <video file name>');
+      return retryItem(config, rest[0], log);
+    case 'status':
+      return showProgress(config, log);
+    case 'shorts': {
+      const [video, start, end] = rest;
+      if (!video || !start || !end) throw new AppError('Usage: shorts <video> <start> <end>');
+      return cutShort(config, video, start, end, log);
+    }
+    default:
+      throw new AppError(`Unknown command "${command}".\n\n${HELP}`);
+  }
+}
+
+// The one place errors are reported. AppErrors are written for the user; anything else is a bug.
+main(process.argv.slice(2)).catch((error: unknown) => {
+  if (error instanceof AppError) console.error(error.message);
+  else console.error('Unexpected error:', error);
+  process.exitCode = 1;
+});

@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseMetadata } from '../src/queue/metadata.ts';
+
+const now = new Date('2026-12-04T00:00:00Z');
+
+test('fills in defaults for a minimal file', () => {
+  const result = parseMetadata({ title: 'Top 10 fights of 2026' }, now);
+  assert.deepEqual(result, {
+    ok: true,
+    value: {
+      title: 'Top 10 fights of 2026',
+      description: '',
+      tags: [],
+      categoryId: '1',
+      privacy: 'public',
+      madeForKids: false,
+    },
+  });
+});
+
+test('keeps publishAt and thumbnail when valid', () => {
+  const result = parseMetadata(
+    { title: 'Recap', publishAt: '2026-12-10T18:00:00Z', thumbnail: 'recap.png' },
+    now,
+  );
+  assert.ok(result.ok);
+  assert.equal(result.value.publishAt, '2026-12-10T18:00:00Z');
+  assert.equal(result.value.thumbnail, 'recap.png');
+});
+
+test('rejects a missing title and a bad privacy value', () => {
+  const result = parseMetadata({ privacy: 'secret' }, now);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.errors.length, 2);
+});
+
+test('rejects a title over 100 characters or with angle brackets', () => {
+  assert.equal(parseMetadata({ title: 'x'.repeat(101) }, now).ok, false);
+  assert.equal(parseMetadata({ title: '<b>hi</b>' }, now).ok, false);
+});
+
+test('rejects publishAt in the past', () => {
+  assert.equal(parseMetadata({ title: 'a', publishAt: '2026-01-01T00:00:00Z' }, now).ok, false);
+});
+
+test('rejects a thumbnail path outside the queue folder', () => {
+  assert.equal(parseMetadata({ title: 'a', thumbnail: '../secret.png' }, now).ok, false);
+  assert.equal(parseMetadata({ title: 'a', thumbnail: 'thumb.gif' }, now).ok, false);
+});
+
+test('rejects tags over 500 characters in total', () => {
+  const tags = Array.from({ length: 60 }, () => 'tentencharx');
+  assert.equal(parseMetadata({ title: 'a', tags }, now).ok, false);
+});
+
+test('rejects non-objects', () => {
+  assert.equal(parseMetadata([], now).ok, false);
+  assert.equal(parseMetadata(null, now).ok, false);
+});
