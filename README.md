@@ -1,0 +1,137 @@
+<a id="top"></a>
+
+<h1 align="center">youtube-auto</h1>
+<p align="center">Uploads one of my own videos to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
+
+<p align="center">
+  <a href="https://github.com/Jevoel16/youtube-auto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/youtube-auto/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
+  <img src="https://img.shields.io/badge/version-0.0.0-blue?style=flat" alt="Version 0.0.0">
+  <img src="https://img.shields.io/badge/platform-Windows%20CLI-lightgrey?style=flat" alt="Platform: Windows CLI">
+  <img src="https://img.shields.io/badge/Node.js-26-green?style=flat" alt="Node.js 26">
+</p>
+
+<p align="center">
+  <a href="#about">About</a> · <a href="#features">Features</a> · <a href="#tech-stack">Tech Stack</a> · <a href="#architecture">Architecture</a> · <a href="#getting-started">Getting Started</a> · <a href="#configuration">Configuration</a> · <a href="#usage">Usage</a>
+</p>
+
+---
+
+## About
+
+I make anime recap and ranking videos for my channel. I built this so I can record a week of videos in one go, drop them in a folder and have them go out one a day without opening YouTube Studio. It also tells me how far the channel is from the Partner Program thresholds. It only uploads videos I made: see [docs/growth.md](docs/growth.md) for why reuploads don't work. Design choices are in [docs/decisions.md](docs/decisions.md).
+
+## Features
+
+- Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
+- Deletes the local video only after YouTube confirms the upload.
+- Retries a failed or interrupted upload up to 3 times, then waits for you.
+- Cuts a vertical 1080x1920 Short from any of your videos in one command.
+- Shows subscribers, watch hours, Shorts views and uploads against both monetization tiers.
+- Runs daily from Windows Task Scheduler.
+
+## Tech Stack
+
+Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v3 · YouTube Analytics API v2
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Task[Task Scheduler] --> CLI[cli.ts]
+  CLI --> Services[services/]
+  Services --> Queue[(queue folder + state.json)]
+  Services --> Auth[auth/oauth.ts]
+  Services --> YT[YouTube Data + Analytics APIs]
+  Services --> FF[ffmpeg]
+```
+
+The upload lifecycle is a small state machine: [docs/state-machines.md](docs/state-machines.md).
+
+## Getting Started
+
+Needs Node.js 26 and a Google Cloud OAuth client ([docs/setup.md](docs/setup.md)).
+
+```powershell
+git clone https://github.com/Jevoel16/youtube-auto.git
+cd youtube-auto
+npm install
+copy .env.example .env
+npm run dev -- auth
+```
+
+## Configuration
+
+Set the variables in `.env`, using `.env.example` as the template.
+
+<details>
+<summary>Variables</summary>
+
+| Name               | Required | Default               | What it is                          |
+| ------------------ | -------- | --------------------- | ----------------------------------- |
+| `YT_CLIENT_ID`     | yes      |                       | OAuth client ID (Desktop app)       |
+| `YT_CLIENT_SECRET` | yes      |                       | OAuth client secret                 |
+| `PORT`             | no       | `5317`                | Local port for the sign-in callback |
+| `QUEUE_DIR`        | no       | `queue`               | Folder with the videos to upload    |
+| `TOKEN_PATH`       | no       | `tokens/youtube.json` | Where the sign-in token is saved    |
+
+</details>
+
+## Usage
+
+Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them.
+
+```
+queue/
+  001-frieren-recap.mp4
+  001-frieren-recap.json
+  001-frieren-recap.png
+```
+
+```json
+{
+  "title": "Frieren season 2 recap in 12 minutes",
+  "description": "Everything you need before episode 1.",
+  "tags": ["anime", "frieren", "recap"],
+  "thumbnail": "001-frieren-recap.png",
+  "publishAt": "2026-12-10T18:00:00Z"
+}
+```
+
+Then:
+
+```powershell
+npm run dev -- upload
+npm run dev -- queue
+npm run dev -- status
+npm run dev -- shorts videos\frieren-recap.mp4 1:20 2:05
+```
+
+Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`). To upload every day, see [docs/scheduling.md](docs/scheduling.md).
+
+<details>
+<summary>Scripts</summary>
+
+| Script                     | What it does               |
+| -------------------------- | -------------------------- |
+| `npm run dev -- <command>` | Run the CLI from source    |
+| `npm run build`            | Compile to `dist/`         |
+| `npm start -- <command>`   | Run the compiled CLI       |
+| `npm test`                 | Unit and integration tests |
+| `npm run lint`             | ESLint and Prettier check  |
+| `npm run format`           | Format with Prettier       |
+| `npm run typecheck`        | Type check                 |
+
+</details>
+
+<details>
+<summary>Project structure</summary>
+
+| Folder  | What's in it                                   |
+| ------- | ---------------------------------------------- |
+| `src/`  | CLI, services, queue, YouTube and auth modules |
+| `test/` | `node:test` tests                              |
+| `docs/` | Setup, scheduling, decisions and growth notes  |
+
+</details>
+
+<p align="right"><a href="#top">Back to top</a></p>

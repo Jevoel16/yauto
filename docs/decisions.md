@@ -1,0 +1,35 @@
+# Decisions
+
+## Reuploading other people's videos is out of scope
+
+- Problem: the first idea was to download anime episodes and reupload them.
+- Choice: the app only handles videos I make.
+- Trade-off: it can't fill a channel by itself. Reuploads fail the Partner Program review ("reused content"), collect Content ID claims and lead to strikes, so they would never get the channel monetized anyway.
+
+## Built-in fetch instead of the googleapis package
+
+- Options: `googleapis` (large, covers every Google API), or `fetch` against the four endpoints I use.
+- Choice: `fetch`. OAuth with PKCE, the resumable upload and two reports are about 200 lines.
+- Trade-off: I maintain the request shapes myself; a change in the API means editing `src/youtube/`.
+
+## Local CLI instead of GitHub Actions
+
+- Options: a scheduled GitHub Actions workflow, or a CLI on my laptop run by Task Scheduler.
+- Choice: local CLI. The videos are on my laptop, and Actions would need them uploaded somewhere first.
+- Trade-off: the laptop has to be on at the scheduled time.
+
+## Delete only after YouTube confirms
+
+- Choice: the queue item state machine deletes files only after the upload returns a video id.
+- Trade-off: an interrupted run can leave a duplicate upload; it never loses a video.
+
+## ffmpeg-static for Shorts
+
+- Options: ffmpeg installed system-wide, or the `ffmpeg-static` package.
+- Choice: `ffmpeg-static`, so `npm install` is the only setup step.
+- Trade-off: about 80 MB in `node_modules`.
+
+## Node type stripping instead of a build step for dev
+
+- Choice: `npm run dev` runs the `.ts` files directly with Node 26; `tsc` is used for type checks and for the `dist/` build the scheduled task runs.
+- Trade-off: only erasable TypeScript syntax is allowed (no enums or namespaces).
