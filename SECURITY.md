@@ -11,7 +11,7 @@ Only the latest release on `main` gets security fixes.
 
 ## Reporting a vulnerability
 
-Please report it privately, not in a public issue. Use [Report a vulnerability](https://github.com/Jevoel16/yauto/security/advisories/new) on this repository's Security tab; only the maintainer can see the report. If you can't use the form, email [sprucetrap16@gmail.com](mailto:sprucetrap16@gmail.com) with the subject "Security: Yauto".
+Please report it privately by email, not in a public issue: send it to [sprucetrap16@gmail.com](mailto:sprucetrap16@gmail.com) with the subject "Security: Yauto". Only I read that inbox.
 
 Include:
 
