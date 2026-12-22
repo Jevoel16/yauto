@@ -84,3 +84,35 @@ test('canUpload is true only for queued and retryable failed items', () => {
   assert.equal(canUpload({ status: 'uploaded', videoId: 'a' }), false);
   assert.equal(canUpload({ status: 'cleaned', videoId: 'a' }), false);
 });
+
+const session = { url: 'https://upload.test/s1', meta: '1-1' };
+
+test('a session is kept through failing, retrying and resetting', () => {
+  const open = transition(
+    { status: 'uploading', attempts: 3 },
+    { type: 'SESSION_CHANGED', session },
+  );
+  assert.deepEqual(open, { status: 'uploading', attempts: 3, session });
+  const failed = transition(open, { type: 'INTERRUPTED' });
+  const queued = transition(failed, { type: 'RESET' });
+  assert.deepEqual(queued, { status: 'queued', session });
+  const again = transition(queued, { type: 'START_UPLOAD' });
+  assert.deepEqual(again, { status: 'uploading', attempts: 1, session });
+  assert.deepEqual(transition(again, { type: 'SESSION_CHANGED', session: null }), {
+    status: 'uploading',
+    attempts: 1,
+  });
+});
+
+test('a postponed upload gives its attempt back', () => {
+  const next = transition({ status: 'uploading', attempts: 1 }, { type: 'POSTPONED', error: 'x' });
+  assert.deepEqual(next, { status: 'failed', attempts: 0, error: 'x' });
+  assert.equal(canUpload(next), true);
+});
+
+test('only an upload in progress can have its session changed', () => {
+  assert.throws(
+    () => transition({ status: 'queued' }, { type: 'SESSION_CHANGED', session }),
+    InvalidTransitionError,
+  );
+});

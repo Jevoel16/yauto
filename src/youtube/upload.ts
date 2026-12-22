@@ -1,8 +1,9 @@
 import { openAsBlob } from 'node:fs';
 import { extname } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { VideoMetadata } from '../queue/metadata.ts';
 import { apiError } from './api.ts';
-import { AppError } from '../errors.ts';
+import { AppError, RetryableError, TryLaterError } from '../errors.ts';
 
 const UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3';
 
@@ -23,38 +24,128 @@ export function buildVideoResource(meta: VideoMetadata) {
   };
 }
 
-export async function uploadVideo(
-  accessToken: string,
-  videoPath: string,
-  meta: VideoMetadata,
-): Promise<string> {
-  const file = await openAsBlob(videoPath);
-  const auth = { Authorization: `Bearer ${accessToken}` };
+type SendResult = { status: 'complete'; videoId: string } | { status: 'partial'; offset: number };
 
-  // Resumable upload: first send the metadata, then the bytes to the returned URL.
-  const start = await fetch(`${UPLOAD_URL}/videos?uploadType=resumable&part=snippet,status`, {
+export type UploadJob = {
+  getToken: () => Promise<string>;
+  videoPath: string;
+  // Read only when a new session is opened: an open session already has its metadata.
+  getMetadata: () => Promise<VideoMetadata>;
+  // The session of an earlier try. `canResume` is false when the metadata changed since then.
+  resume?: { url: string; canResume: boolean } | undefined;
+  // Called before any video bytes are sent, and with null when a session is given up.
+  saveSession: (url: string | null) => Promise<void>;
+  retryDelays?: number[];
+};
+
+const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
+
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    const cause = (error as Error).cause;
+    const reason = cause instanceof Error ? cause.message : (error as Error).message;
+    throw new RetryableError(`Couldn't reach YouTube: ${reason}`);
+  }
+}
+
+async function openSession(job: UploadJob, size: number): Promise<string> {
+  const res = await send(`${UPLOAD_URL}/videos?uploadType=resumable&part=snippet,status`, {
     method: 'POST',
     headers: {
-      ...auth,
+      Authorization: `Bearer ${await job.getToken()}`,
       'Content-Type': 'application/json; charset=UTF-8',
-      'X-Upload-Content-Length': String(file.size),
+      'X-Upload-Content-Length': String(size),
       'X-Upload-Content-Type': 'video/*',
     },
-    body: JSON.stringify(buildVideoResource(meta)),
+    body: JSON.stringify(buildVideoResource(await job.getMetadata())),
   });
-  if (!start.ok) throw await apiError(start, 'Starting the upload');
-  const location = start.headers.get('location');
+  if (!res.ok) throw await apiError(res, 'Starting the upload');
+  const location = res.headers.get('location');
   if (!location) throw new AppError('YouTube did not return an upload URL. Try again later.');
+  return location;
+}
 
-  const sent = await fetch(location, {
-    method: 'PUT',
-    headers: { ...auth, 'Content-Type': 'video/*' },
-    body: file,
-  });
-  if (!sent.ok) throw await apiError(sent, 'Uploading the video');
-  const video = (await sent.json()) as { id?: string };
+// 308 means YouTube has only part of the file. Range says which part, or is missing for none.
+async function readResult(res: Response): Promise<SendResult> {
+  if (res.status === 308) {
+    const last = /^bytes=0-(\d+)$/.exec(res.headers.get('range') ?? '')?.[1];
+    return { status: 'partial', offset: last === undefined ? 0 : Number(last) + 1 };
+  }
+  if (!res.ok) throw await apiError(res, 'Uploading the video');
+  const video = (await res.json()) as { id?: string };
   if (!video.id) throw new AppError('YouTube accepted the upload but returned no video id.');
-  return video.id;
+  return { status: 'complete', videoId: video.id };
+}
+
+// Asks YouTube how much of an earlier upload it has. Null means the session no longer exists.
+async function checkSession(url: string, token: string, size: number): Promise<SendResult | null> {
+  const res = await send(url, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Range': `bytes */${size}` },
+    redirect: 'manual',
+  });
+  try {
+    return await readResult(res);
+  } catch (error) {
+    if (error instanceof RetryableError || error instanceof TryLaterError || res.ok) throw error;
+    return null;
+  }
+}
+
+async function sendFrom(
+  url: string,
+  token: string,
+  file: Blob,
+  offset: number,
+): Promise<SendResult> {
+  const res = await send(url, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'video/*',
+      ...(offset > 0 && { 'Content-Range': `bytes ${offset}-${file.size - 1}/${file.size}` }),
+    },
+    body: offset > 0 ? file.slice(offset) : file,
+    redirect: 'manual',
+  });
+  return readResult(res);
+}
+
+// Before sending again it asks YouTube what it already has, so a lost reply never means a second video.
+export async function uploadVideo(job: UploadJob): Promise<string> {
+  const file = await openAsBlob(job.videoPath);
+  const delays = job.retryDelays ?? RETRY_DELAYS_MS;
+  let url = job.resume?.url ?? null;
+  let canResume = job.resume?.canResume ?? true;
+
+  for (let failures = 0; ; failures++) {
+    try {
+      let offset = 0;
+      if (url !== null) {
+        const known = await checkSession(url, await job.getToken(), file.size);
+        if (known?.status === 'complete') return known.videoId;
+        if (known && canResume) offset = known.offset;
+        else {
+          url = null;
+          await job.saveSession(null);
+        }
+      }
+      if (url === null) {
+        url = await openSession(job, file.size);
+        canResume = true;
+        await job.saveSession(url);
+      }
+      const sent = await sendFrom(url, await job.getToken(), file, offset);
+      if (sent.status === 'complete') return sent.videoId;
+      throw new RetryableError('YouTube got only part of the video.');
+    } catch (error) {
+      const delay = delays[failures];
+      if (!(error instanceof RetryableError) || delay === undefined) throw error;
+      await sleep(delay);
+    }
+  }
 }
 
 export async function setThumbnail(

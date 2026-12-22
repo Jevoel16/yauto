@@ -28,6 +28,13 @@ export type QueueEntry = {
   slot: number | null;
 };
 
+// The session URL lets anyone finish that upload, so it never leaves the state file.
+function withoutSession(state: ItemState): ItemState {
+  const shown = { ...state };
+  if ('session' in shown) delete shown.session;
+  return shown;
+}
+
 export function toEntries(
   items: QueueItem[],
   state: QueueState,
@@ -39,7 +46,7 @@ export function toEntries(
     return {
       name: item.name,
       hasMetadata: item.metaPath !== null,
-      state: stateOf(state, item),
+      state: withoutSession(stateOf(state, item)),
       problem: problems.get(item.name) ?? null,
       slot: slot === -1 ? null : slot,
     };
@@ -58,6 +65,7 @@ export function describeItem(entry: QueueEntry): string {
     case 'cleaned':
       return `uploaded as https://youtu.be/${s.videoId}`;
     case 'failed':
+      if (s.attempts === 0) return `retries next run: ${s.error}`;
       return s.attempts < MAX_ATTEMPTS
         ? `failed ${s.attempts}x, retries next run: ${s.error}`
         : `failed ${s.attempts}x and is skipped: ${s.error} Fix it, then run: retry ${entry.name}`;

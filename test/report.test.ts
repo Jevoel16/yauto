@@ -56,3 +56,10 @@ test('describeItem covers every status', () => {
     /retry a\.mp4/,
   );
 });
+
+test('toEntries never exposes the upload session', () => {
+  const session = { url: 'https://upload.test/secret', meta: '1-1' };
+  const state = { status: 'failed', attempts: 1, error: 'x', session, file: '1-1' } as const;
+  const entries = toEntries([item('1.mp4')], { '1.mp4': state }, ready('1.mp4'), new Map());
+  assert.deepEqual(entries[0]?.state, { status: 'failed', attempts: 1, error: 'x' });
+});

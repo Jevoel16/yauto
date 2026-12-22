@@ -1,8 +1,9 @@
 import { readdir, readFile, rename, rm, stat, writeFile, mkdir } from 'node:fs/promises';
 import { join, parse } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError } from '../errors.ts';
-import { canUpload, type ItemState } from './item-machine.ts';
-import { parseMetadata, type VideoMetadata } from './metadata.ts';
+import { canUpload, type ItemState, type Session } from './item-machine.ts';
+import { THUMBNAIL_NAME, parseMetadata, type VideoMetadata } from './metadata.ts';
 
 export type QueueItem = {
   name: string;
@@ -63,11 +64,26 @@ export async function loadState(queueDir: string): Promise<QueueState> {
   }
 }
 
+// Windows refuses to replace a file while another program is reading it, so try for a second.
+async function replaceFile(from: string, to: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const busy = ['EPERM', 'EBUSY', 'EACCES'].includes(
+        (error as NodeJS.ErrnoException).code ?? '',
+      );
+      if (!busy || tries === 20) throw error;
+      await sleep(50);
+    }
+  }
+}
+
 export async function saveState(queueDir: string, state: QueueState): Promise<void> {
   const path = join(queueDir, STATE_FILE);
   // Write then rename, so a crash never leaves half a file.
   await writeFile(`${path}.tmp`, JSON.stringify(state, null, 2));
-  await rename(`${path}.tmp`, path);
+  await replaceFile(`${path}.tmp`, path);
 }
 
 export async function readMetadata(metaPath: string): Promise<VideoMetadata> {
@@ -82,6 +98,10 @@ export async function readMetadata(metaPath: string): Promise<VideoMetadata> {
   return result.value;
 }
 
+export function sessionOf(state: ItemState): Session | undefined {
+  return 'session' in state ? state.session : undefined;
+}
+
 // Videos that can go out, in file name order, so "001-intro.mp4" goes before "002-...".
 // One with bad metadata is set aside with the reason, so it never holds up the ones behind it.
 export async function findReady(
@@ -92,7 +112,13 @@ export async function findReady(
   const problems = new Map<string, string>();
   for (const item of items) {
     const { metaPath } = item;
-    if (metaPath === null || !canUpload(stateOf(state, item))) continue;
+    const current = stateOf(state, item);
+    if (metaPath === null || !canUpload(current)) continue;
+    // YouTube may already have this one, so it has to be checked even if its metadata is now out of date.
+    if (sessionOf(current)) {
+      ready.push({ ...item, metaPath });
+      continue;
+    }
     try {
       await readMetadata(metaPath);
       ready.push({ ...item, metaPath });
@@ -102,6 +128,13 @@ export async function findReady(
     }
   }
   return { ready, problems };
+}
+
+// Works even when the rest of the metadata is no longer valid, such as a publishAt that has passed.
+export async function readThumbnailName(metaPath: string): Promise<string | null> {
+  const raw = JSON.parse(await readFile(metaPath, 'utf8')) as { thumbnail?: unknown } | null;
+  const name = raw?.thumbnail;
+  return typeof name === 'string' && THUMBNAIL_NAME.test(name) ? name : null;
 }
 
 export async function deleteItemFiles(

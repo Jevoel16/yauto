@@ -6,23 +6,29 @@ Owner: `src/queue/item-machine.ts`. Stored per video file in `<QUEUE_DIR>/state.
 
 A video whose metadata file has a problem is skipped, and the reason is shown in the queue. That isn't a state: it's checked on every run, so fixing the file is enough.
 
-| State       | Data                | Meaning                                 |
-| ----------- | ------------------- | --------------------------------------- |
-| `queued`    |                     | Waiting for its turn                    |
-| `uploading` | `attempts`          | Upload in progress                      |
-| `uploaded`  | `videoId`           | On YouTube, local files not deleted yet |
-| `cleaned`   | `videoId`           | On YouTube, local files deleted (final) |
-| `failed`    | `attempts`, `error` | Last upload failed                      |
+| State       | Data                            | Meaning                                 |
+| ----------- | ------------------------------- | --------------------------------------- |
+| `queued`    | `session`?                      | Waiting for its turn                    |
+| `uploading` | `attempts`, `session`?          | Upload in progress                      |
+| `uploaded`  | `videoId`                       | On YouTube, local files not deleted yet |
+| `cleaned`   | `videoId`                       | On YouTube, local files deleted (final) |
+| `failed`    | `attempts`, `error`, `session`? | Last upload failed                      |
+
+`session` is the resumable upload YouTube has open: its URL, plus the size and modified time of the metadata file it was opened with. Anyone with the URL can finish that upload, so the dashboard never gets it.
 
 | From        | Event                                       | To                         |
 | ----------- | ------------------------------------------- | -------------------------- |
 | `queued`    | `START_UPLOAD`                              | `uploading` (attempts 1)   |
 | `failed`    | `START_UPLOAD` (attempts < 3)               | `uploading` (attempts + 1) |
 | `failed`    | `RESET` (`retry` command)                   | `queued`                   |
+| `uploading` | `SESSION_CHANGED` (opened or given up)      | `uploading`                |
 | `uploading` | `UPLOAD_OK`                                 | `uploaded`                 |
 | `uploading` | `UPLOAD_FAILED`                             | `failed`                   |
+| `uploading` | `POSTPONED` (out of quota or signed out)    | `failed` (attempts - 1)    |
 | `uploading` | `INTERRUPTED` (found at the start of a run) | `failed`                   |
 | `uploaded`  | `FILES_DELETED`                             | `cleaned`                  |
+
+`queued`, `uploading` and `failed` pass the session on to each other.
 
 Any other pair throws `InvalidTransitionError`.
 
@@ -31,7 +37,7 @@ What must stay true:
 - Every change to `state.json` happens inside `withQueueLock` (`src/queue/lock.ts`), so two processes can't overwrite each other or send the same video.
 - Local files are only deleted on `uploaded → cleaned`, so a video is never lost before YouTube has it.
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
-- An item stuck in `uploading` after a crash may already be on YouTube. It is retried, which can create a duplicate. That's rarer and easier to fix than losing a video.
+- The session is saved before any video bytes are sent. After a crash or a lost reply, the next try asks YouTube what it already has, then continues or takes the finished video's id. A duplicate is only possible if YouTube has dropped the session by then.
 
 ## Dashboard panel load
 

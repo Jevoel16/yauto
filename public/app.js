@@ -99,6 +99,7 @@ function noteFor(entry) {
     case 'cleaned':
       return h('a', { href: `https://youtu.be/${s.videoId}` }, `youtu.be/${s.videoId}`);
     case 'failed':
+      if (s.attempts === 0) return `Will try again: ${s.error}`;
       return s.attempts < MAX_ATTEMPTS
         ? `Failed ${s.attempts} of ${MAX_ATTEMPTS} tries: ${s.error}`
         : `Failed ${MAX_ATTEMPTS} times: ${s.error} Fix it, then retry.`;

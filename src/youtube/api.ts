@@ -1,4 +1,4 @@
-import { AppError } from '../errors.ts';
+import { AppError, RetryableError, TryLaterError } from '../errors.ts';
 
 type ApiErrorBody = { error?: { message?: string; errors?: { reason?: string }[] } };
 
@@ -7,10 +7,14 @@ export async function apiError(res: Response, action: string): Promise<AppError>
   const body = (await res.json().catch(() => ({}))) as ApiErrorBody;
   const reason = body.error?.errors?.[0]?.reason;
   if (reason === 'quotaExceeded' || reason === 'uploadLimitExceeded') {
-    return new AppError(
+    return new TryLaterError(
       `${action} failed: the daily YouTube API quota is used up. Try again tomorrow.`,
     );
   }
-  if (res.status === 401) return new AppError(`${action} failed: sign-in expired. Run auth again.`);
-  return new AppError(`${action} failed (${res.status}): ${body.error?.message ?? res.statusText}`);
+  if (res.status === 401) {
+    return new TryLaterError(`${action} failed: sign-in expired. Run auth again.`);
+  }
+  const message = `${action} failed (${res.status}): ${body.error?.message ?? res.statusText}`;
+  const temporary = res.status >= 500 || res.status === 429 || res.status === 408;
+  return temporary ? new RetryableError(message) : new AppError(message);
 }

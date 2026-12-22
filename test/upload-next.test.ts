@@ -71,13 +71,14 @@ test('a failed upload keeps the files and records the error', async () => {
   fakeYouTube({ failUpload: true });
 
   await assert.rejects(
-    uploadNext(config, () => {}),
+    uploadNext(config, () => {}, { retryDelays: [] }),
     /Backend error/,
   );
 
   assert.deepEqual((await readdir(config.queueDir)).sort(), ['a.json', 'a.mp4', 'state.json']);
   const state = (await loadState(config.queueDir))['a.mp4'];
   assert.equal(state?.status, 'failed');
+  assert.equal(state?.status === 'failed' && state.session?.url, 'https://upload.test/s1');
 });
 
 test('an upload interrupted last run is retried', async () => {
@@ -162,4 +163,33 @@ test('a video with a past publishAt is skipped and the next one goes out', async
     uploadNext(config, () => {}),
     /must be in the future/,
   );
+});
+
+test('a video that finished uploading before a crash is not sent again', async () => {
+  const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
+  const file = await fingerprint(join(config.queueDir, 'a.mp4'));
+  const session = { url: 'https://upload.test/s1', meta: 'old' };
+  await saveState(config.queueDir, {
+    'a.mp4': { status: 'uploading', attempts: 1, session, file },
+  });
+  const fetchMock = fakeYouTube();
+  const lines: string[] = [];
+  await uploadNext(config, (line) => lines.push(line));
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.ok(lines.includes('Uploaded: https://youtu.be/vid123'));
+});
+
+test('running out of quota does not use up attempts', async () => {
+  const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
+  mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 }),
+  );
+  for (let i = 0; i < 4; i++) {
+    await assert.rejects(
+      uploadNext(config, () => {}),
+      /quota/,
+    );
+  }
+  const saved = (await loadState(config.queueDir))['a.mp4'];
+  assert.equal(saved?.status === 'failed' && saved.attempts, 0);
 });

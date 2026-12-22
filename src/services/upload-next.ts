@@ -1,16 +1,19 @@
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
 import { getAccessToken } from '../auth/oauth.ts';
-import { transition, type ItemEvent } from '../queue/item-machine.ts';
-import { AppError, ConflictError } from '../errors.ts';
+import { transition, type ItemEvent, type Session } from '../queue/item-machine.ts';
+import { AppError, ConflictError, TryLaterError } from '../errors.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import {
   deleteItemFiles,
+  fingerprint,
   findReady,
   listItems,
   loadState,
   readMetadata,
+  readThumbnailName,
   saveState,
+  sessionOf,
   stateOf,
   type QueueItem,
   type QueueState,
@@ -19,13 +22,19 @@ import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
 
 type Log = (line: string) => void;
 
+export type UploadOptions = {
+  // The video the user confirmed. If another one is next by now, nothing is sent.
+  expected?: string;
+  retryDelays?: number[];
+};
+
 // Uploads the next video in the queue, then deletes its local files.
-// `expected` is the video the user confirmed. If another one is next by now, nothing is sent.
-export function uploadNext(config: Config, log: Log, expected?: string): Promise<void> {
-  return withQueueLock(config.queueDir, () => uploadLocked(config, log, expected));
+export function uploadNext(config: Config, log: Log, options: UploadOptions = {}): Promise<void> {
+  return withQueueLock(config.queueDir, () => uploadLocked(config, log, options));
 }
 
-async function uploadLocked(config: Config, log: Log, expected?: string): Promise<void> {
+async function uploadLocked(config: Config, log: Log, options: UploadOptions): Promise<void> {
+  const { expected } = options;
   const items = await listItems(config.queueDir);
   const state = await loadState(config.queueDir);
 
@@ -48,25 +57,38 @@ async function uploadLocked(config: Config, log: Log, expected?: string): Promis
     return;
   }
 
-  const meta = await readMetadata(item.metaPath);
-  const thumbnailPath = meta.thumbnail ? join(config.queueDir, meta.thumbnail) : null;
-  const accessToken = await getAccessToken(config);
+  // Checked before the attempt starts, so a broken sign-in doesn't use one up.
+  const getToken = () => getAccessToken(config);
+  await getToken();
+  const thumbnail = await readThumbnailName(item.metaPath).catch(() => null);
+  const thumbnailPath = thumbnail ? join(config.queueDir, thumbnail) : null;
+  const metaPrint = await fingerprint(item.metaPath);
+  const session: Session | undefined = sessionOf(stateOf(state, item));
 
   await apply(item, { type: 'START_UPLOAD' });
   log(`Uploading ${item.name}...`);
   let videoId: string;
   try {
-    videoId = await uploadVideo(accessToken, item.videoPath, meta);
+    videoId = await uploadVideo({
+      getToken,
+      videoPath: item.videoPath,
+      getMetadata: () => readMetadata(item.metaPath),
+      resume: session && { url: session.url, canResume: session.meta === metaPrint },
+      saveSession: (url) =>
+        apply(item, { type: 'SESSION_CHANGED', session: url ? { url, meta: metaPrint } : null }),
+      ...(options.retryDelays && { retryDelays: options.retryDelays }),
+    });
   } catch (error) {
-    await apply(item, { type: 'UPLOAD_FAILED', error: (error as Error).message });
+    const type = error instanceof TryLaterError ? 'POSTPONED' : 'UPLOAD_FAILED';
+    await apply(item, { type, error: (error as Error).message });
     throw error;
   }
-  await apply(item, { type: 'UPLOAD_OK', videoId });
   log(`Uploaded: https://youtu.be/${videoId}`);
+  await apply(item, { type: 'UPLOAD_OK', videoId });
 
   if (thumbnailPath) {
     try {
-      await setThumbnail(accessToken, videoId, thumbnailPath);
+      await setThumbnail(await getToken(), videoId, thumbnailPath);
     } catch (error) {
       // The video is already live, so a thumbnail problem must not trigger a re-upload.
       log(`Warning: ${(error as Error).message} Set it in YouTube Studio instead.`);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -74,4 +74,14 @@ test('deleteItemFiles removes the video, metadata and thumbnail only', async () 
   const [item] = await listItems(dir);
   await deleteItemFiles(item!, join(dir, 'a.png'));
   assert.deepEqual(await readdir(dir), ['b.mp4']);
+});
+
+test('saving the state survives another program reading the file', async () => {
+  const dir = await makeQueue([]);
+  await saveState(dir, {});
+  const reader = await open(join(dir, 'state.json'));
+  const closed = new Promise((resolve) => setTimeout(resolve, 200)).then(() => reader.close());
+  await saveState(dir, { 'a.mp4': { status: 'queued' } });
+  await closed;
+  assert.deepEqual(await loadState(dir), { 'a.mp4': { status: 'queued' } });
 });

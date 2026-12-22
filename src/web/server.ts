@@ -119,7 +119,7 @@ export function createDashboard(config: Config, log: Log): Server {
             lines.push(line);
             log(line);
           },
-          name,
+          { expected: name },
         );
         return sendJson(res, 200, { lines });
       }

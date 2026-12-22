@@ -21,6 +21,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export const THUMBNAIL_NAME = /^[^\\/]+\.(png|jpe?g)$/i;
+
 // Limits from the YouTube Data API videos resource.
 export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataResult {
   if (!isRecord(raw)) return { ok: false, errors: ['The metadata file must hold a JSON object.'] };
@@ -64,7 +66,7 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
   const thumbnail = raw.thumbnail;
   if (
     thumbnail !== undefined &&
-    (typeof thumbnail !== 'string' || !/^[^\\/]+\.(png|jpe?g)$/i.test(thumbnail))
+    (typeof thumbnail !== 'string' || !THUMBNAIL_NAME.test(thumbnail))
   ) {
     errors.push('thumbnail must be a .png or .jpg file name in the queue folder.');
   }
