@@ -8,8 +8,16 @@ import type { Config } from '../src/config.ts';
 import { fingerprint, saveState } from '../src/queue/queue.ts';
 import { checkRequest, createDashboard } from '../src/web/server.ts';
 
-const ok = { method: 'GET', host: '127.0.0.1:5317', origin: undefined, contentType: undefined };
+const ok = {
+  method: 'GET',
+  host: '127.0.0.1:5317',
+  origin: undefined,
+  contentType: undefined,
+  path: '/api/progress',
+  site: undefined,
+};
 const post = {
+  ...ok,
   method: 'POST',
   host: '127.0.0.1:5317',
   origin: 'http://127.0.0.1:5317',
@@ -32,6 +40,15 @@ test('checkRequest refuses POSTs from other origins or without JSON', () => {
   assert.match(checkRequest({ ...post, origin: undefined }, 5317) ?? '', /dashboard/);
   assert.equal(checkRequest({ ...post, contentType: 'text/plain' }, 5317), 'Send JSON.');
   assert.equal(checkRequest({ ...post, method: 'DELETE' }, 5317), 'Method not allowed.');
+});
+
+test('checkRequest refuses API reads from other sites but lets them link to the page', () => {
+  assert.equal(checkRequest({ ...ok, site: 'same-origin' }, 5317), null);
+  assert.equal(checkRequest({ ...ok, site: 'none' }, 5317), null);
+  for (const site of ['cross-site', 'same-site']) {
+    assert.match(checkRequest({ ...ok, site }, 5317) ?? '', /dashboard/);
+  }
+  assert.equal(checkRequest({ ...ok, path: '/', site: 'cross-site' }, 5317), null);
 });
 
 let close: (() => void) | undefined;

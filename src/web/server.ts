@@ -36,6 +36,9 @@ export type RequestInfo = {
   host: string | undefined;
   origin: string | undefined;
   contentType: string | undefined;
+  path: string;
+  // The browser's Sec-Fetch-Site header: where the request came from.
+  site: string | undefined;
 };
 
 // Returns why a request is refused, or null when it may go ahead.
@@ -43,6 +46,9 @@ export function checkRequest(req: RequestInfo, port: number): string | null {
   const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   // A foreign Host means another site resolved its own name to this machine (DNS rebinding).
   if (!req.host || !allowedHosts.includes(req.host)) return 'Unknown host.';
+  // Another site can't read our answers, but asking for them would still spend YouTube quota.
+  const foreign = req.site !== undefined && !['same-origin', 'none'].includes(req.site);
+  if (foreign && req.path.startsWith('/api/')) return 'Requests must come from the dashboard.';
   if (req.method === 'GET') return null;
   if (req.method !== 'POST') return 'Method not allowed.';
   // Other sites can POST to localhost, but the browser always tells us their origin.
@@ -141,6 +147,8 @@ export function createDashboard(config: Config, log: Log): Server {
         host: req.headers.host,
         origin: req.headers.origin,
         contentType: req.headers['content-type'],
+        path: req.url ?? '/',
+        site: req.headers['sec-fetch-site']?.toString(),
       },
       req.socket.localPort ?? config.port,
     );
