@@ -1,7 +1,7 @@
-import { readdir, readFile, rename, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, parse } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError } from '../errors.ts';
+import { replaceFile } from '../files.ts';
 import { canUpload, type ItemState, type Session } from './item-machine.ts';
 import { THUMBNAIL_NAME, parseMetadata, type VideoMetadata } from './metadata.ts';
 
@@ -60,30 +60,14 @@ export async function loadState(queueDir: string): Promise<QueueState> {
     return JSON.parse(await readFile(join(queueDir, STATE_FILE), 'utf8')) as QueueState;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new AppError(`Couldn't read ${STATE_FILE} in ${queueDir}. Fix or delete the file.`);
-  }
-}
-
-// Windows refuses to replace a file while another program is reading it, so try for a second.
-async function replaceFile(from: string, to: string): Promise<void> {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await rename(from, to);
-    } catch (error) {
-      const busy = ['EPERM', 'EBUSY', 'EACCES'].includes(
-        (error as NodeJS.ErrnoException).code ?? '',
-      );
-      if (!busy || tries === 20) throw error;
-      await sleep(50);
-    }
+    throw new AppError(
+      `Couldn't read ${STATE_FILE} in ${queueDir}. It isn't valid JSON, so fix it by hand. Don't delete it while videos are in the folder: they could go up twice.`,
+    );
   }
 }
 
 export async function saveState(queueDir: string, state: QueueState): Promise<void> {
-  const path = join(queueDir, STATE_FILE);
-  // Write then rename, so a crash never leaves half a file.
-  await writeFile(`${path}.tmp`, JSON.stringify(state, null, 2));
-  await replaceFile(`${path}.tmp`, path);
+  await replaceFile(join(queueDir, STATE_FILE), JSON.stringify(state, null, 2));
 }
 
 export async function readMetadata(metaPath: string): Promise<VideoMetadata> {
@@ -113,7 +97,13 @@ export async function findReady(
   for (const item of items) {
     const { metaPath } = item;
     const current = stateOf(state, item);
-    if (metaPath === null || !canUpload(current)) continue;
+    if (!canUpload(current)) continue;
+    // Its metadata file would be state.json, which belongs to the queue itself.
+    if (`${parse(item.name).name}.json`.toLowerCase() === STATE_FILE) {
+      problems.set(item.name, `Give ${item.name} another name. The queue uses ${STATE_FILE}.`);
+      continue;
+    }
+    if (metaPath === null) continue;
     // YouTube may already have this one, so it has to be checked even if its metadata is now out of date.
     if (sessionOf(current)) {
       ready.push({ ...item, metaPath });

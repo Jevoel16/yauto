@@ -21,11 +21,11 @@ test('fills in defaults for a minimal file', () => {
 
 test('keeps publishAt and thumbnail when valid', () => {
   const result = parseMetadata(
-    { title: 'Recap', publishAt: '2026-12-10T18:00:00Z', thumbnail: 'recap.png' },
+    { title: 'Recap', publishAt: '2026-12-10T18:00:00+08:00', thumbnail: 'recap.png' },
     now,
   );
   assert.ok(result.ok);
-  assert.equal(result.value.publishAt, '2026-12-10T18:00:00Z');
+  assert.equal(result.value.publishAt, '2026-12-10T10:00:00.000Z');
   assert.equal(result.value.thumbnail, 'recap.png');
 });
 
@@ -57,4 +57,15 @@ test('rejects tags over 500 characters in total', () => {
 test('rejects non-objects', () => {
   assert.equal(parseMetadata([], now).ok, false);
   assert.equal(parseMetadata(null, now).ok, false);
+});
+
+test('rejects publishAt without a time zone or with a privacy it would override', () => {
+  for (const publishAt of ['2026-12-10T18:00', '2026-12-10', 'Dec 10 2026']) {
+    const result = parseMetadata({ title: 'a', publishAt }, now);
+    assert.ok(!result.ok && /time zone/.test(result.errors.join()));
+  }
+  for (const privacy of ['private', 'unlisted']) {
+    const result = parseMetadata({ title: 'a', privacy, publishAt: '2026-12-10T18:00Z' }, now);
+    assert.ok(!result.ok && result.errors.join().includes(privacy));
+  }
 });

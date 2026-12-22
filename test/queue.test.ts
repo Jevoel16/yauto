@@ -25,7 +25,10 @@ test('lists videos in natural file name order and pairs metadata', async () => {
 
 test('findReady skips items without metadata, finished or exhausted ones, and sets bad metadata aside', async () => {
   const dir = await makeQueue(['1.mp4', '1.json', '2.mp4', '3.mp4', '3.json', '4.mp4', '5.mp4']);
-  await writeFile(join(dir, '4.json'), JSON.stringify({ title: 'Old', publishAt: '2020-01-01' }));
+  await writeFile(
+    join(dir, '4.json'),
+    JSON.stringify({ title: 'Old', publishAt: '2020-01-01T00:00Z' }),
+  );
   await writeFile(join(dir, '5.json'), JSON.stringify({ title: 'Good' }));
   const items = await listItems(dir);
   const file = (name: string) => items.find((i) => i.name === name)!.file;
@@ -70,4 +73,17 @@ test('saving the state survives another program reading the file', async () => {
   await saveState(dir, { 'a.mp4': { status: 'queued' } });
   await closed;
   assert.deepEqual(await loadState(dir), { 'a.mp4': { status: 'queued' } });
+});
+
+test('a video called state.mp4 is set aside instead of using state.json as its metadata', async () => {
+  const dir = await makeQueue(['state.mp4']);
+  await saveState(dir, {});
+  const { ready, problems } = await findReady(await listItems(dir), {});
+  assert.equal(ready.length, 0);
+  assert.match(problems.get('state.mp4') ?? '', /another name/);
+});
+
+test('a broken state file is never treated as empty', async () => {
+  const dir = await makeQueue(['state.json']);
+  await assert.rejects(loadState(dir), /Don't delete it/);
 });

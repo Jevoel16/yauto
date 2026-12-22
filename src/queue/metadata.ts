@@ -23,6 +23,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export const THUMBNAIL_NAME = /^[^\\/]+\.(png|jpe?g)$/i;
 
+// With a time zone, so 18:00 can't quietly mean another hour on YouTube.
+const DATE_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
 // Limits from the YouTube Data API videos resource.
 export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataResult {
   if (!isRecord(raw)) return { ok: false, errors: ['The metadata file must hold a JSON object.'] };
@@ -57,10 +60,18 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
 
   const publishAt = raw.publishAt;
   if (publishAt !== undefined) {
-    const date = typeof publishAt === 'string' ? new Date(publishAt) : new Date(NaN);
+    const date =
+      typeof publishAt === 'string' && DATE_WITH_ZONE.test(publishAt)
+        ? new Date(publishAt)
+        : new Date(NaN);
     if (Number.isNaN(date.getTime()))
-      errors.push('publishAt must be a date like 2026-12-10T18:00:00Z.');
+      errors.push('publishAt must be a date with a time zone, like 2026-12-10T18:00:00+08:00.');
     else if (date <= now) errors.push('publishAt must be in the future.');
+    if (privacy !== 'public') {
+      errors.push(
+        `publishAt makes the video public, so it can't be ${String(privacy)} too. Remove one.`,
+      );
+    }
   }
 
   const thumbnail = raw.thumbnail;
@@ -84,7 +95,7 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
       categoryId: categoryId as string,
       privacy: privacy as Privacy,
       madeForKids: madeForKids as boolean,
-      ...(publishAt !== undefined && { publishAt: publishAt as string }),
+      ...(publishAt !== undefined && { publishAt: new Date(publishAt as string).toISOString() }),
       ...(thumbnail !== undefined && { thumbnail: thumbnail as string }),
     },
   };
