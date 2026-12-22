@@ -20,7 +20,7 @@
 
 ## Delete only after YouTube confirms
 
-- Choice: the queue item state machine deletes files only after the upload returns a video id.
+- Choice: a later run deletes the files, once YouTube reports the video as processed. The video id comes back before processing, and processing can still fail.
 - Trade-off: files stay on disk until the upload is confirmed. An interrupted run asks YouTube what it already has, so it only posts a duplicate if YouTube has dropped the upload session by then.
 
 ## The queue lock is a named pipe, not a lock file

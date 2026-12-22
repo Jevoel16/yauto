@@ -1,16 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, open, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  deleteItemFiles,
-  findReady,
-  listItems,
-  loadState,
-  saveState,
-  stateOf,
-} from '../src/queue/queue.ts';
+import { findReady, listItems, loadState, saveState, stateOf } from '../src/queue/queue.ts';
 
 async function makeQueue(files: string[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'yt-queue-'));
@@ -67,13 +60,6 @@ test('state round-trips and starts empty', async () => {
   assert.deepEqual(await loadState(dir), {});
   await saveState(dir, { 'a.mp4': { status: 'queued' } });
   assert.deepEqual(await loadState(dir), { 'a.mp4': { status: 'queued' } });
-});
-
-test('deleteItemFiles removes the video, metadata and thumbnail only', async () => {
-  const dir = await makeQueue(['a.mp4', 'a.json', 'a.png', 'b.mp4']);
-  const [item] = await listItems(dir);
-  await deleteItemFiles(item!, join(dir, 'a.png'));
-  assert.deepEqual(await readdir(dir), ['b.mp4']);
 });
 
 test('saving the state survives another program reading the file', async () => {

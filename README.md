@@ -23,7 +23,7 @@ I make anime recap and ranking videos for my channel. I built this so I can reco
 ## Features
 
 - Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
-- Deletes the local video only after YouTube confirms the upload.
+- Deletes the local video on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
 - Shows subscribers, watch hours, Shorts views and uploads against both monetization tiers.

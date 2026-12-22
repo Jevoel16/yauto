@@ -23,7 +23,9 @@ async function setup(files: Record<string, string>): Promise<Config> {
 }
 
 // Stands in for the two calls of a resumable upload and the thumbnail call.
-function fakeYouTube(options: { failUpload?: boolean } = {}) {
+function fakeYouTube(
+  options: { failUpload?: boolean; failThumbnail?: boolean; uploadStatus?: string } = {},
+) {
   return mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
     const url = String(input);
     if (url.includes('uploadType=resumable')) {
@@ -34,14 +36,19 @@ function fakeYouTube(options: { failUpload?: boolean } = {}) {
         ? Response.json({ error: { message: 'Backend error' } }, { status: 500 })
         : Response.json({ id: 'vid123' });
     }
-    if (url.includes('thumbnails/set')) return Response.json({});
+    if (url.includes('thumbnails/set')) {
+      return Response.json({}, { status: options.failThumbnail ? 401 : 200 });
+    }
+    if (url.includes('/videos?part=status&id=')) {
+      return Response.json({ items: [{ status: { uploadStatus: options.uploadStatus } }] });
+    }
     throw new Error(`Unexpected request to ${url}`);
   });
 }
 
 afterEach(() => mock.restoreAll());
 
-test('uploads the first video, sets its thumbnail and deletes its files', async () => {
+test('uploads the first video, then deletes its files once YouTube has processed it', async () => {
   const config = await setup({
     '1-recap.mp4': 'video',
     '1-recap.json': JSON.stringify({ title: 'Recap', thumbnail: '1-recap.png' }),
@@ -49,12 +56,14 @@ test('uploads the first video, sets its thumbnail and deletes its files', async 
     '2-top10.mp4': 'video',
     '2-top10.json': JSON.stringify({ title: 'Top 10' }),
   });
-  const fetchMock = fakeYouTube();
+  const fetchMock = fakeYouTube({ uploadStatus: 'processed' });
   const lines: string[] = [];
 
   await uploadNext(config, (line) => lines.push(line));
-
   assert.equal(fetchMock.mock.callCount(), 3);
+  assert.equal((await readdir(config.queueDir)).length, 6);
+
+  await uploadNext(config, () => {});
   assert.deepEqual((await readdir(config.queueDir)).sort(), [
     '2-top10.json',
     '2-top10.mp4',
@@ -94,7 +103,7 @@ test('an upload interrupted last run is retried', async () => {
 
   await uploadNext(config, () => {});
 
-  assert.equal((await loadState(config.queueDir))['a.mp4']?.status, 'cleaned');
+  assert.equal((await loadState(config.queueDir))['a.mp4']?.status, 'uploaded');
 });
 
 test('a second run at the same time is refused and the video goes out once', async () => {
@@ -110,21 +119,81 @@ test('a second run at the same time is refused and the video goes out once', asy
   assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test('leftover files from an uploaded item are cleaned without uploading again', async () => {
-  const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
-  await saveState(config.queueDir, {
-    'a.mp4': {
-      status: 'uploaded',
-      videoId: 'old',
-      file: await fingerprint(join(config.queueDir, 'a.mp4')),
-    },
+async function uploadedQueue(thumbnailSet: boolean) {
+  const config = await setup({
+    'a.mp4': 'video',
+    'a.json': JSON.stringify({ title: 'A', thumbnail: 'a.png' }),
+    'a.png': 'image',
   });
-  const fetchMock = fakeYouTube();
+  const file = await fingerprint(join(config.queueDir, 'a.mp4'));
+  await saveState(config.queueDir, {
+    'a.mp4': { status: 'uploaded', videoId: 'v1', file, ...(thumbnailSet && { thumbnailSet }) },
+  });
+  return config;
+}
 
+test('files stay while YouTube is processing, and when processing fails', async () => {
+  for (const [uploadStatus, status] of [
+    ['uploaded', 'uploaded'],
+    ['rejected', 'failed'],
+  ] as const) {
+    const config = await uploadedQueue(true);
+    fakeYouTube({ uploadStatus });
+    await uploadNext(config, () => {});
+    assert.equal((await loadState(config.queueDir))['a.mp4']?.status, status);
+    assert.equal((await readdir(config.queueDir)).length, 4);
+    mock.restoreAll();
+  }
+});
+
+test('a thumbnail that never reached YouTube is kept', async () => {
+  const config = await uploadedQueue(false);
+  fakeYouTube({ uploadStatus: 'processed' });
   await uploadNext(config, () => {});
+  assert.deepEqual((await readdir(config.queueDir)).sort(), ['a.png', 'state.json']);
+});
 
-  assert.equal(fetchMock.mock.callCount(), 0);
-  assert.deepEqual(await readdir(config.queueDir), ['state.json']);
+test('a thumbnail another video uses is kept', async () => {
+  const config = await uploadedQueue(true);
+  await writeFile(join(config.queueDir, 'b.mp4'), 'video');
+  await writeFile(join(config.queueDir, 'b.json'), '{"title":"B","thumbnail":"a.png"}');
+  fakeYouTube({ uploadStatus: 'processed' });
+  await uploadNext(config, () => {});
+  assert.deepEqual((await readdir(config.queueDir)).sort(), [
+    'a.png',
+    'b.json',
+    'b.mp4',
+    'state.json',
+  ]);
+});
+
+test('a failed thumbnail leaves the video uploaded without thumbnailSet', async () => {
+  const config = await setup({
+    'a.mp4': 'video',
+    'a.json': JSON.stringify({ title: 'A', thumbnail: 'a.png' }),
+    'a.png': 'image',
+  });
+  fakeYouTube({ failThumbnail: true });
+  await uploadNext(config, () => {});
+  const saved = (await loadState(config.queueDir))['a.mp4'];
+  assert.ok(saved?.status === 'uploaded' && saved.thumbnailSet === undefined);
+});
+
+test('a clean-up that fails does not stop the next upload', async () => {
+  const config = await uploadedQueue(true);
+  await writeFile(join(config.queueDir, 'b.mp4'), 'video');
+  await writeFile(join(config.queueDir, 'b.json'), '{"title":"B"}');
+  const fetchMock = fakeYouTube();
+  const youTube = globalThis.fetch;
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.includes('part=status&id=')) throw new TypeError('fetch failed');
+    return youTube(input);
+  });
+  const lines: string[] = [];
+  await uploadNext(config, (line) => lines.push(line));
+  assert.ok(lines.some((l) => l.startsWith("Warning: a.mp4 wasn't cleaned up")));
+  assert.ok(lines.includes('Uploaded: https://youtu.be/vid123'));
+  assert.equal(fetchMock.mock.callCount(), 2);
 });
 
 test('a new video that reuses an old name is uploaded, not deleted', async () => {

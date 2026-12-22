@@ -5,7 +5,6 @@ import { transition, type ItemEvent, type Session } from '../queue/item-machine.
 import { AppError, ConflictError, TryLaterError } from '../errors.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import {
-  deleteItemFiles,
   fingerprint,
   findReady,
   listItems,
@@ -16,8 +15,8 @@ import {
   sessionOf,
   stateOf,
   type QueueItem,
-  type QueueState,
 } from '../queue/queue.ts';
+import { cleanUp } from './clean-up.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
 
 type Log = (line: string) => void;
@@ -28,7 +27,7 @@ export type UploadOptions = {
   retryDelays?: number[];
 };
 
-// Uploads the next video in the queue, then deletes its local files.
+// Uploads the next video in the queue and deletes the files of ones YouTube has finished with.
 export function uploadNext(config: Config, log: Log, options: UploadOptions = {}): Promise<void> {
   return withQueueLock(config.queueDir, () => uploadLocked(config, log, options));
 }
@@ -43,7 +42,14 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
     await saveState(config.queueDir, state);
   };
 
-  await recoverFromLastRun(config.queueDir, items, state, apply, log);
+  for (const item of items) {
+    // We hold the lock, so no other process can still be sending it.
+    if (stateOf(state, item).status !== 'uploading') continue;
+    log(`${item.name} was interrupted last time. It will be retried.`);
+    await apply(item, { type: 'INTERRUPTED' });
+  }
+  const getToken = () => getAccessToken(config);
+  await cleanUp({ queueDir: config.queueDir, items, state, apply, getToken, log });
 
   const { ready, problems } = await findReady(items, state);
   const item = ready[0];
@@ -58,7 +64,6 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
   }
 
   // Checked before the attempt starts, so a broken sign-in doesn't use one up.
-  const getToken = () => getAccessToken(config);
   await getToken();
   const thumbnail = await readThumbnailName(item.metaPath).catch(() => null);
   const thumbnailPath = thumbnail ? join(config.queueDir, thumbnail) : null;
@@ -89,43 +94,12 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
   if (thumbnailPath) {
     try {
       await setThumbnail(await getToken(), videoId, thumbnailPath);
+      await apply(item, { type: 'THUMBNAIL_SET' });
     } catch (error) {
       // The video is already live, so a thumbnail problem must not trigger a re-upload.
       log(`Warning: ${(error as Error).message} Set it in YouTube Studio instead.`);
     }
   }
 
-  await deleteItemFiles(item, thumbnailPath);
-  await apply(item, { type: 'FILES_DELETED' });
-  log(`Deleted the local files for ${item.name}.`);
-}
-
-async function recoverFromLastRun(
-  queueDir: string,
-  items: QueueItem[],
-  state: QueueState,
-  apply: (item: QueueItem, event: ItemEvent) => Promise<void>,
-  log: Log,
-): Promise<void> {
-  for (const item of items) {
-    const current = stateOf(state, item);
-    if (current.status === 'uploading') {
-      // We hold the lock, so no other process can still be sending it.
-      log(`${item.name} was interrupted last time. It will be retried.`);
-      await apply(item, { type: 'INTERRUPTED' });
-    } else if (current.status === 'uploaded') {
-      if (state[item.name]?.file === undefined) {
-        log(
-          `${item.name} may already be on YouTube as https://youtu.be/${current.videoId}. Check, then delete or rename it.`,
-        );
-        continue;
-      }
-      // Uploaded last run but the files weren't deleted yet.
-      const meta = item.metaPath ? await readMetadata(item.metaPath).catch(() => null) : null;
-      const thumb = meta?.thumbnail ? join(queueDir, meta.thumbnail) : null;
-      await deleteItemFiles(item, thumb);
-      await apply(item, { type: 'FILES_DELETED' });
-      log(`Deleted the leftover files for ${item.name}.`);
-    }
-  }
+  log(`${item.name} stays here until YouTube finishes processing it. A later run deletes it.`);
 }

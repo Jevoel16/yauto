@@ -1,0 +1,86 @@
+import { join } from 'node:path';
+import type { ItemEvent, ItemState } from '../queue/item-machine.ts';
+import {
+  deleteFile,
+  readThumbnailName,
+  stateOf,
+  type QueueItem,
+  type QueueState,
+} from '../queue/queue.ts';
+import { getProcessing } from '../youtube/status.ts';
+
+type Uploaded = Extract<ItemState, { status: 'uploaded' }>;
+
+export type CleanUpContext = {
+  queueDir: string;
+  items: QueueItem[];
+  state: QueueState;
+  apply: (item: QueueItem, event: ItemEvent) => Promise<void>;
+  getToken: () => Promise<string>;
+  log: (line: string) => void;
+};
+
+// Deletes the local files of videos YouTube has finished processing.
+// A problem with one is logged and tried again next run, so it never holds up the queue.
+export async function cleanUp(ctx: CleanUpContext): Promise<void> {
+  for (const item of ctx.items) {
+    const current = stateOf(ctx.state, item);
+    if (current.status !== 'uploaded') continue;
+    try {
+      await cleanUpItem(ctx, item, current);
+    } catch (error) {
+      ctx.log(`Warning: ${item.name} wasn't cleaned up: ${(error as Error).message}`);
+    }
+  }
+}
+
+async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Uploaded) {
+  const { apply, log } = ctx;
+  const link = `https://youtu.be/${current.videoId}`;
+  if (ctx.state[item.name]?.file === undefined) {
+    log(`${item.name} may already be on YouTube as ${link}. Check, then delete or rename it.`);
+    return;
+  }
+
+  const processing = await getProcessing(await ctx.getToken(), current.videoId);
+  switch (processing.status) {
+    case 'processing':
+      log(`YouTube is still processing ${item.name}. Its files stay until that's done.`);
+      return;
+    case 'failed':
+      log(`${item.name} has a problem on YouTube: ${processing.error} Its files were kept.`);
+      return apply(item, { type: 'PROCESSING_FAILED', error: processing.error });
+    case 'processed': {
+      const thumbnail = await unusedThumbnail(ctx, item, current);
+      // The video goes first: while it's here, a failure leaves everything for the next run.
+      await deleteFile(item.videoPath);
+      if (thumbnail) await deleteFile(thumbnail);
+      if (item.metaPath) await deleteFile(item.metaPath);
+      await apply(item, { type: 'FILES_DELETED' });
+      log(`Deleted the local files for ${item.name}.`);
+    }
+  }
+}
+
+// The thumbnail to delete, or null when YouTube doesn't have it or another video still needs it.
+async function unusedThumbnail(
+  { items, queueDir, log }: CleanUpContext,
+  item: QueueItem,
+  current: Uploaded,
+): Promise<string | null> {
+  const name = await thumbnailOf(item);
+  if (name === null) return null;
+  if (!current.thumbnailSet) {
+    log(`Kept ${name}: it never reached YouTube. Set it in YouTube Studio.`);
+    return null;
+  }
+  for (const other of items) {
+    if (other.name === item.name) continue;
+    if ((await thumbnailOf(other))?.toLowerCase() === name.toLowerCase()) return null;
+  }
+  return join(queueDir, name);
+}
+
+async function thumbnailOf(item: QueueItem): Promise<string | null> {
+  return item.metaPath ? readThumbnailName(item.metaPath).catch(() => null) : null;
+}

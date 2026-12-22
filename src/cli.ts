@@ -13,7 +13,7 @@ Usage: npm run dev -- <command>
 Commands:
   auth                       Sign in to YouTube (once)
   dashboard                  Open the queue and progress in your browser
-  upload                     Upload the next video in the queue, then delete it locally
+  upload                     Upload the next video, and delete ones YouTube has processed
   queue                      List the queue and each video's status
   retry <video>              Put a video that failed 3 times back in the queue
   status                     Show progress toward monetization

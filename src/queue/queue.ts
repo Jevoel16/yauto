@@ -137,12 +137,4 @@ export async function readThumbnailName(metaPath: string): Promise<string | null
   return typeof name === 'string' && THUMBNAIL_NAME.test(name) ? name : null;
 }
 
-export async function deleteItemFiles(
-  item: QueueItem,
-  thumbnailPath: string | null,
-): Promise<void> {
-  const paths = [item.videoPath, item.metaPath, thumbnailPath].filter(
-    (p): p is string => p !== null,
-  );
-  await Promise.all(paths.map((path) => rm(path, { force: true })));
-}
+export const deleteFile = (path: string) => rm(path, { force: true });

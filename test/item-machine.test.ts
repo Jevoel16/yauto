@@ -116,3 +116,10 @@ test('only an upload in progress can have its session changed', () => {
     InvalidTransitionError,
   );
 });
+
+test('an uploaded video remembers its thumbnail, and fails for good if YouTube rejects it', () => {
+  const uploaded = transition({ status: 'uploaded', videoId: 'a' }, { type: 'THUMBNAIL_SET' });
+  assert.deepEqual(uploaded, { status: 'uploaded', videoId: 'a', thumbnailSet: true });
+  const failed = transition(uploaded, { type: 'PROCESSING_FAILED', error: 'x' });
+  assert.deepEqual(failed, { status: 'failed', attempts: MAX_ATTEMPTS, error: 'x' });
+});

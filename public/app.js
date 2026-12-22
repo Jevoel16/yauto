@@ -311,7 +311,7 @@ function confirmUpload() {
   if (!next) return;
   const dialog = $('confirm-upload');
   $('confirm-text').textContent =
-    `${next.name} goes up on YouTube now, and its local files are deleted once YouTube has it.`;
+    `${next.name} goes up on YouTube now, and its local files are deleted by a later run, once YouTube has processed it.`;
   dialog.returnValue = '';
   dialog.showModal();
   dialog.addEventListener(
