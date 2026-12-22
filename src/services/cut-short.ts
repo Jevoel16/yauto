@@ -1,4 +1,4 @@
-import { access, mkdir } from 'node:fs/promises';
+import { access, mkdir, rename, rm } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import type { Config } from '../config.ts';
 import { AppError } from '../errors.ts';
@@ -24,8 +24,22 @@ export async function cutShort(
   await mkdir(config.queueDir, { recursive: true });
   const output = join(config.queueDir, shortFileName(source, start));
 
+  const taken = await access(output).then(
+    () => true,
+    () => false,
+  );
+  if (taken) throw new AppError(`${output} already exists. Upload, move or delete it first.`);
+
   log(`Cutting ${end - start}s from ${source}...`);
-  await runFfmpeg(buildCutArgs(source, output, start, end));
+  // The queue ignores .part files, so a cut that stops halfway can never be uploaded.
+  const partial = `${output}.part`;
+  try {
+    await runFfmpeg(buildCutArgs(source, partial, start, end));
+    await rename(partial, output);
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
+  }
 
   const metaPath = output.replace(/\.mp4$/, '.json');
   log(`Saved ${output}.`);

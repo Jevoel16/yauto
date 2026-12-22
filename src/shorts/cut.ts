@@ -52,6 +52,9 @@ export function buildCutArgs(input: string, output: string, start: number, end: 
     '160k',
     '-movflags',
     '+faststart',
+    // The output is a .part file, so ffmpeg can't guess the format from its name.
+    '-f',
+    'mp4',
     output,
   ];
 }
