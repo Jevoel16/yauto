@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../src/config.ts';
-import { loadState, saveState } from '../src/queue/queue.ts';
+import { fingerprint, loadState, saveState } from '../src/queue/queue.ts';
 import { uploadNext } from '../src/services/upload-next.ts';
 
 async function setup(files: Record<string, string>): Promise<Config> {
@@ -60,10 +60,9 @@ test('uploads the first video, sets its thumbnail and deletes its files', async 
     '2-top10.mp4',
     'state.json',
   ]);
-  assert.deepEqual((await loadState(config.queueDir))['1-recap.mp4'], {
-    status: 'cleaned',
-    videoId: 'vid123',
-  });
+  const { file, ...saved } = (await loadState(config.queueDir))['1-recap.mp4']!;
+  assert.ok(file);
+  assert.deepEqual(saved, { status: 'cleaned', videoId: 'vid123' });
   assert.ok(lines.includes('Uploaded: https://youtu.be/vid123'));
 });
 
@@ -83,15 +82,18 @@ test('a failed upload keeps the files and records the error', async () => {
 
 test('an upload interrupted last run is retried', async () => {
   const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
-  await saveState(config.queueDir, { 'a.mp4': { status: 'uploading', attempts: 1 } });
+  await saveState(config.queueDir, {
+    'a.mp4': {
+      status: 'uploading',
+      attempts: 1,
+      file: await fingerprint(join(config.queueDir, 'a.mp4')),
+    },
+  });
   fakeYouTube();
 
   await uploadNext(config, () => {});
 
-  assert.deepEqual((await loadState(config.queueDir))['a.mp4'], {
-    status: 'cleaned',
-    videoId: 'vid123',
-  });
+  assert.equal((await loadState(config.queueDir))['a.mp4']?.status, 'cleaned');
 });
 
 test('a second run at the same time is refused and the video goes out once', async () => {
@@ -109,11 +111,55 @@ test('a second run at the same time is refused and the video goes out once', asy
 
 test('leftover files from an uploaded item are cleaned without uploading again', async () => {
   const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
-  await saveState(config.queueDir, { 'a.mp4': { status: 'uploaded', videoId: 'old' } });
+  await saveState(config.queueDir, {
+    'a.mp4': {
+      status: 'uploaded',
+      videoId: 'old',
+      file: await fingerprint(join(config.queueDir, 'a.mp4')),
+    },
+  });
   const fetchMock = fakeYouTube();
 
   await uploadNext(config, () => {});
 
   assert.equal(fetchMock.mock.callCount(), 0);
   assert.deepEqual(await readdir(config.queueDir), ['state.json']);
+});
+
+test('a new video that reuses an old name is uploaded, not deleted', async () => {
+  const config = await setup({ 'a.mp4': 'new video', 'a.json': JSON.stringify({ title: 'New' }) });
+  await saveState(config.queueDir, {
+    'a.mp4': { status: 'uploaded', videoId: 'old', file: '5-1' },
+  });
+  fakeYouTube();
+  await uploadNext(config, () => {});
+  const saved = (await loadState(config.queueDir))['a.mp4'];
+  assert.ok(saved && 'videoId' in saved && saved.videoId === 'vid123');
+});
+
+test('an uploaded entry with no fingerprint never deletes the video', async () => {
+  const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
+  await saveState(config.queueDir, { 'a.mp4': { status: 'uploaded', videoId: 'old' } });
+  const fetchMock = fakeYouTube();
+  await uploadNext(config, () => {});
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.ok((await readdir(config.queueDir)).includes('a.mp4'));
+});
+
+test('a video with a past publishAt is skipped and the next one goes out', async () => {
+  const config = await setup({
+    '1.mp4': 'video',
+    '1.json': JSON.stringify({ title: 'Late', publishAt: '2020-01-01T00:00:00Z' }),
+    '2.mp4': 'video',
+    '2.json': JSON.stringify({ title: 'Next' }),
+  });
+  fakeYouTube();
+  const lines: string[] = [];
+  await uploadNext(config, (line) => lines.push(line));
+  assert.ok(lines.some((l) => l.startsWith('Skipped 1.mp4.')));
+  assert.ok(lines.includes('Uploading 2.mp4...'));
+  await assert.rejects(
+    uploadNext(config, () => {}),
+    /must be in the future/,
+  );
 });

@@ -1,15 +1,17 @@
 import type { Config } from '../config.ts';
 import { getAccessToken } from '../auth/oauth.ts';
 import { AppError } from '../errors.ts';
-import { MAX_ATTEMPTS, canUpload, transition, type ItemState } from '../queue/item-machine.ts';
+import { MAX_ATTEMPTS, transition, type ItemState } from '../queue/item-machine.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import {
+  findReady,
   listItems,
   loadState,
   saveState,
   stateOf,
   type QueueItem,
   type QueueState,
+  type ReadyItem,
 } from '../queue/queue.ts';
 import { formatRequirement, tierProgress, type TierProgress } from '../monetization/progress.ts';
 import { fetchChannelMetrics } from '../youtube/analytics.ts';
@@ -20,21 +22,32 @@ export type QueueEntry = {
   name: string;
   hasMetadata: boolean;
   state: ItemState;
+  // What to fix in the metadata file. The video is skipped until then.
+  problem: string | null;
   // Position in the upload order: 0 goes out on the next run. Null when it won't upload.
   slot: number | null;
 };
 
-export function toEntries(items: QueueItem[], state: QueueState): QueueEntry[] {
-  let next = 0;
+export function toEntries(
+  items: QueueItem[],
+  state: QueueState,
+  ready: ReadyItem[],
+  problems: Map<string, string>,
+): QueueEntry[] {
   return items.map((item) => {
-    const s = stateOf(state, item.name);
-    const hasMetadata = item.metaPath !== null;
-    const slot = hasMetadata && canUpload(s) ? next++ : null;
-    return { name: item.name, hasMetadata, state: s, slot };
+    const slot = ready.findIndex((r) => r.name === item.name);
+    return {
+      name: item.name,
+      hasMetadata: item.metaPath !== null,
+      state: stateOf(state, item),
+      problem: problems.get(item.name) ?? null,
+      slot: slot === -1 ? null : slot,
+    };
   });
 }
 
 export function describeItem(entry: QueueEntry): string {
+  if (entry.problem) return `skipped until this is fixed: ${entry.problem}`;
   const s = entry.state;
   switch (s.status) {
     case 'queued':
@@ -53,7 +66,9 @@ export function describeItem(entry: QueueEntry): string {
 
 export async function getQueue(config: Config): Promise<QueueEntry[]> {
   const items = await listItems(config.queueDir);
-  return toEntries(items, await loadState(config.queueDir));
+  const state = await loadState(config.queueDir);
+  const { ready, problems } = await findReady(items, state);
+  return toEntries(items, state, ready, problems);
 }
 
 export async function showQueue(config: Config, log: Log): Promise<void> {
@@ -70,10 +85,12 @@ export function retryItem(config: Config, name: string, log: Log): Promise<void>
 }
 
 async function resetItem(config: Config, name: string, log: Log): Promise<void> {
+  const item = (await listItems(config.queueDir)).find((i) => i.name === name);
+  if (!item) throw new AppError(`There is no ${name} in the queue folder.`);
   const state = await loadState(config.queueDir);
-  const current = stateOf(state, name);
+  const current = stateOf(state, item);
   if (current.status !== 'failed') throw new AppError(`${name} is ${current.status}, not failed.`);
-  state[name] = transition(current, { type: 'RESET' });
+  state[name] = { ...transition(current, { type: 'RESET' }), file: item.file };
   await saveState(config.queueDir, state);
   log(`${name} is back in the queue.`);
 }

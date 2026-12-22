@@ -70,6 +70,12 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+async function readName(req: IncomingMessage): Promise<string> {
+  const { name } = ((await readJson(req)) ?? {}) as { name?: unknown };
+  if (typeof name !== 'string' || name === '') throw new HttpError(400, 'Send a video name.');
+  return name;
+}
+
 async function readJson(req: IncomingMessage): Promise<unknown> {
   let raw = '';
   for await (const chunk of req) {
@@ -105,17 +111,20 @@ export function createDashboard(config: Config, log: Log): Server {
       case 'GET /api/progress':
         return sendJson(res, 200, { tiers: await getProgress(config) });
       case 'POST /api/upload': {
+        const name = await readName(req);
         const lines: string[] = [];
-        await uploadNext(config, (line) => {
-          lines.push(line);
-          log(line);
-        });
+        await uploadNext(
+          config,
+          (line) => {
+            lines.push(line);
+            log(line);
+          },
+          name,
+        );
         return sendJson(res, 200, { lines });
       }
       case 'POST /api/retry': {
-        const body = await readJson(req);
-        const name = (body as { name?: unknown }).name;
-        if (typeof name !== 'string' || name === '') throw new HttpError(400, 'Send a video name.');
+        const name = await readName(req);
         const lines: string[] = [];
         await retryItem(config, name, (line) => lines.push(line));
         return sendJson(res, 200, { lines });

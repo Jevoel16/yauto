@@ -1,29 +1,32 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { describeItem, toEntries, type QueueEntry } from '../src/services/report.ts';
-import type { QueueItem } from '../src/queue/queue.ts';
+import type { QueueItem, ReadyItem } from '../src/queue/queue.ts';
 
 const item = (name: string, withMeta = true): QueueItem => ({
   name,
   videoPath: `queue/${name}`,
   metaPath: withMeta ? `queue/${name}.json` : null,
+  file: '1-1',
 });
+const ready = (...names: string[]) => names.map((n) => item(n) as ReadyItem);
 
 test('toEntries gives upload slots in order, skipping items that will not upload', () => {
-  const entries = toEntries([item('1.mp4'), item('2.mp4', false), item('3.mp4'), item('4.mp4')], {
-    '3.mp4': { status: 'failed', attempts: 3, error: 'Bad' },
-  });
+  const entries = toEntries(
+    [item('1.mp4'), item('2.mp4', false), item('3.mp4'), item('4.mp4')],
+    {},
+    ready('1.mp4', '4.mp4'),
+    new Map([['3.mp4', 'Bad date.']]),
+  );
   assert.deepEqual(
     entries.map((e) => e.slot),
     [0, null, null, 1],
   );
 });
 
-test('toEntries keeps a failed item with tries left in the schedule', () => {
-  const [entry] = toEntries([item('1.mp4')], {
-    '1.mp4': { status: 'failed', attempts: 1, error: 'Bad' },
-  });
-  assert.equal(entry?.slot, 0);
+test('describeItem says what to fix in the metadata file', () => {
+  const [entry] = toEntries([item('1.mp4')], {}, [], new Map([['1.mp4', 'Bad date.']]));
+  assert.equal(describeItem(entry!), 'skipped until this is fixed: Bad date.');
 });
 
 test('describeItem covers every status', () => {
@@ -31,6 +34,7 @@ test('describeItem covers every status', () => {
     name: 'a.mp4',
     hasMetadata,
     state,
+    problem: null,
     slot: null,
   });
   assert.equal(describeItem(entry({ status: 'queued' })), 'waiting');

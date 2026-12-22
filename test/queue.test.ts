@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deleteItemFiles, listItems, loadState, pickNext, saveState } from '../src/queue/queue.ts';
+import {
+  deleteItemFiles,
+  findReady,
+  listItems,
+  loadState,
+  saveState,
+  stateOf,
+} from '../src/queue/queue.ts';
 
 async function makeQueue(files: string[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'yt-queue-'));
@@ -23,18 +30,36 @@ test('lists videos in natural file name order and pairs metadata', async () => {
   );
 });
 
-test('pickNext skips items without metadata and finished or exhausted items', async () => {
-  const dir = await makeQueue(['1.mp4', '1.json', '2.mp4', '3.mp4', '3.json', '4.mp4', '4.json']);
+test('findReady skips items without metadata, finished or exhausted ones, and sets bad metadata aside', async () => {
+  const dir = await makeQueue(['1.mp4', '1.json', '2.mp4', '3.mp4', '3.json', '4.mp4', '5.mp4']);
+  await writeFile(join(dir, '4.json'), JSON.stringify({ title: 'Old', publishAt: '2020-01-01' }));
+  await writeFile(join(dir, '5.json'), JSON.stringify({ title: 'Good' }));
   const items = await listItems(dir);
-  const next = pickNext(items, {
-    '1.mp4': { status: 'cleaned', videoId: 'a' },
-    '3.mp4': { status: 'failed', attempts: 3, error: 'x' },
+  const file = (name: string) => items.find((i) => i.name === name)!.file;
+  const { ready, problems } = await findReady(items, {
+    '1.mp4': { status: 'cleaned', videoId: 'a', file: file('1.mp4') },
+    '3.mp4': { status: 'failed', attempts: 3, error: 'x', file: file('3.mp4') },
   });
-  assert.equal(next?.name, '4.mp4');
+  assert.deepEqual(
+    ready.map((i) => i.name),
+    ['5.mp4'],
+  );
+  assert.deepEqual([...problems.keys()], ['4.mp4']);
+  assert.match(problems.get('4.mp4') ?? '', /must be in the future/);
 });
 
-test('pickNext returns null for an empty queue', () => {
-  assert.equal(pickNext([], {}), null);
+test('findReady returns nothing for an empty queue', async () => {
+  assert.deepEqual(await findReady([], {}), { ready: [], problems: new Map() });
+});
+
+test('a new file under an old name starts as queued', async () => {
+  const [item] = await listItems(await makeQueue(['a.mp4']));
+  for (const status of ['uploaded', 'cleaned'] as const) {
+    const old = { status, videoId: 'v' };
+    assert.equal(stateOf({ 'a.mp4': { ...old, file: item!.file } }, item!).status, status);
+    assert.equal(stateOf({ 'a.mp4': { ...old, file: '9-9' } }, item!).status, 'queued');
+  }
+  assert.equal(stateOf({ 'a.mp4': { status: 'cleaned', videoId: 'v' } }, item!).status, 'queued');
 });
 
 test('state round-trips and starts empty', async () => {

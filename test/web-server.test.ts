@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Config } from '../src/config.ts';
-import { saveState } from '../src/queue/queue.ts';
+import { fingerprint, saveState } from '../src/queue/queue.ts';
 import { checkRequest, createDashboard } from '../src/web/server.ts';
 
 const ok = { method: 'GET', host: '127.0.0.1:5317', origin: undefined, contentType: undefined };
@@ -95,7 +95,10 @@ test('retrying a video that has not failed returns the error shape', async () =>
 
 test('retry puts a failed video back in the queue', async () => {
   const { config, call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
-  await saveState(config.queueDir, { 'a.mp4': { status: 'failed', attempts: 3, error: 'Bad' } });
+  const file = await fingerprint(join(config.queueDir, 'a.mp4'));
+  await saveState(config.queueDir, {
+    'a.mp4': { status: 'failed', attempts: 3, error: 'Bad', file },
+  });
   const res = await call('/api/retry', { name: 'a.mp4' });
   assert.deepEqual(await res.json(), { lines: ['a.mp4 is back in the queue.'] });
 });
@@ -114,12 +117,21 @@ test('a second upload while one is running gets 409', async () => {
     throw new Error(`Unexpected request to ${url}`);
   });
 
-  const first = call('/api/upload', {});
+  const first = call('/api/upload', { name: 'a.mp4' });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  const second = await call('/api/upload', {});
+  const second = await call('/api/upload', { name: 'a.mp4' });
   assert.equal(second.status, 409);
 
   release();
   const done = (await (await first).json()) as { lines: string[] };
   assert.ok(done.lines.includes('Uploaded: https://youtu.be/vid1'));
+});
+
+test('nothing is sent when the confirmed video is no longer next', async () => {
+  const { call } = await start({ 'b.mp4': 'v', 'b.json': '{"title":"B"}' });
+  const fetchMock = mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const res = await call('/api/upload', { name: 'a.mp4' });
+  assert.equal(res.status, 409);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal((await call('/api/upload', {})).status, 400);
 });

@@ -69,6 +69,7 @@ async function runAction(label, path, body) {
 // Schedule
 
 function whenLabel(entry) {
+  if (entry.problem) return 'Skipped';
   if (entry.slot !== null) return dayLabel(entry.slot);
   const s = entry.state;
   switch (s.status) {
@@ -85,6 +86,7 @@ function whenLabel(entry) {
 }
 
 function noteFor(entry) {
+  if (entry.problem) return entry.problem;
   const s = entry.state;
   switch (s.status) {
     case 'queued':
@@ -115,7 +117,12 @@ function scheduleRow(entry, busy) {
       'div',
       { class: 'what' },
       h('span', { class: 'file' }, entry.name),
-      note && h('span', { class: `note${s.status === 'failed' ? ' is-error' : ''}` }, note),
+      note &&
+        h(
+          'span',
+          { class: `note${s.status === 'failed' || entry.problem ? ' is-error' : ''}` },
+          note,
+        ),
     ),
     stuck
       ? h(
@@ -309,7 +316,8 @@ function confirmUpload() {
   dialog.addEventListener(
     'close',
     () => {
-      if (dialog.returnValue === 'upload') runAction(`Uploading ${next.name}…`, '/api/upload', {});
+      if (dialog.returnValue === 'upload')
+        runAction(`Uploading ${next.name}…`, '/api/upload', { name: next.name });
     },
     { once: true },
   );
