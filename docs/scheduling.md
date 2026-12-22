@@ -12,7 +12,11 @@ Then create the task (change the time and path if you need to):
 schtasks /Create /SC DAILY /ST 18:00 /TN "Yauto upload" /TR "cmd /c cd /d C:\Users\Admin\Desktop\youtube-auto && npm start -- upload >> upload.log 2>&1"
 ```
 
-The laptop has to be on at that time. To catch up after it was off, open Task Scheduler, find **Yauto upload**, and under **Settings** tick **Run task as soon as possible after a scheduled start is missed**.
+By default Windows skips the task on battery, stops it when you unplug, and doesn't catch up after the laptop was off. Change all three:
+
+```powershell
+Set-ScheduledTask -TaskName "Yauto upload" -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable)
+```
 
 Check the log or the queue whenever you like:
 
