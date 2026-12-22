@@ -1,4 +1,5 @@
 import type { ChannelMetrics } from '../monetization/progress.ts';
+import { request } from '../http.ts';
 import { apiError } from './api.ts';
 import { AppError } from '../errors.ts';
 
@@ -13,7 +14,7 @@ function isoDate(date: Date): string {
 }
 
 async function getJson<T>(url: string, accessToken: string, action: string): Promise<T> {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const res = await request(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw await apiError(res, action);
   return (await res.json()) as T;
 }

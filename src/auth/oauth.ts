@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Config } from '../config.ts';
 import { AppError } from '../errors.ts';
+import { replaceFile } from '../files.ts';
+import { request } from '../http.ts';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -65,22 +67,21 @@ function waitForCode(port: number, expectedState: string): Promise<string> {
         res.writeHead(404).end();
         return;
       }
-      const ok = code !== null && state === expectedState;
-      res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(
-        ok ? 'Signed in. You can close this tab.' : 'Sign-in failed. Go back to the terminal.',
-      );
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      // Any website can send a request here. Only Google's answer carries our state, so keep waiting for it.
+      if (state !== expectedState) {
+        res.writeHead(400).end('This sign-in link is not the current one.');
+        return;
+      }
       clearTimeout(timer);
       server.close();
-      if (ok) resolve(code);
-      else
-        reject(
-          new AppError(
-            denied
-              ? `Google sign-in was cancelled (${denied}).`
-              : 'Sign-in state did not match. Run auth again.',
-          ),
-        );
+      if (code) {
+        res.end('Signed in. You can close this tab.');
+        resolve(code);
+      } else {
+        res.writeHead(400).end('Sign-in failed. Go back to the terminal.');
+        reject(new AppError('Google sign-in was cancelled. Run auth again.'));
+      }
     });
     const timer = setTimeout(() => {
       server.close();
@@ -101,7 +102,7 @@ function waitForCode(port: number, expectedState: string): Promise<string> {
 }
 
 async function requestToken(body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await request(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body),
@@ -118,7 +119,7 @@ async function requestToken(body: Record<string, string>): Promise<TokenResponse
 
 async function saveToken(path: string, token: StoredToken): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(token), { mode: 0o600 });
+  await replaceFile(path, JSON.stringify(token), 0o600);
 }
 
 export async function runAuthFlow(config: Config, log: (line: string) => void): Promise<void> {

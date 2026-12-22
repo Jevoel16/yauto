@@ -1,3 +1,4 @@
+import { request } from '../http.ts';
 import { apiError } from './api.ts';
 
 const VIDEOS_URL = 'https://www.googleapis.com/youtube/v3/videos';
@@ -10,7 +11,7 @@ type VideoStatus = { uploadStatus?: string; failureReason?: string; rejectionRea
 // YouTube returns a video id before it has processed the file, and processing can still fail.
 export async function getProcessing(accessToken: string, videoId: string): Promise<Processing> {
   const params = new URLSearchParams({ part: 'status', id: videoId });
-  const res = await fetch(`${VIDEOS_URL}?${params}`, {
+  const res = await request(`${VIDEOS_URL}?${params}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) throw await apiError(res, 'Checking the video');

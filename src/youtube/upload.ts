@@ -2,6 +2,7 @@ import { openAsBlob } from 'node:fs';
 import { extname } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { VideoMetadata } from '../queue/metadata.ts';
+import { request } from '../http.ts';
 import { apiError } from './api.ts';
 import { AppError, RetryableError, TryLaterError } from '../errors.ts';
 
@@ -40,18 +41,8 @@ export type UploadJob = {
 
 const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
 
-async function send(url: string, init: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch (error) {
-    const cause = (error as Error).cause;
-    const reason = cause instanceof Error ? cause.message : (error as Error).message;
-    throw new RetryableError(`Couldn't reach YouTube: ${reason}`);
-  }
-}
-
 async function openSession(job: UploadJob, size: number): Promise<string> {
-  const res = await send(`${UPLOAD_URL}/videos?uploadType=resumable&part=snippet,status`, {
+  const res = await request(`${UPLOAD_URL}/videos?uploadType=resumable&part=snippet,status`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${await job.getToken()}`,
@@ -81,7 +72,7 @@ async function readResult(res: Response): Promise<SendResult> {
 
 // Asks YouTube how much of an earlier upload it has. Null means the session no longer exists.
 async function checkSession(url: string, token: string, size: number): Promise<SendResult | null> {
-  const res = await send(url, {
+  const res = await request(url, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Range': `bytes */${size}` },
     redirect: 'manual',
@@ -100,7 +91,7 @@ async function sendFrom(
   file: Blob,
   offset: number,
 ): Promise<SendResult> {
-  const res = await send(url, {
+  const res = await request(url, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -154,7 +145,7 @@ export async function setThumbnail(
   imagePath: string,
 ): Promise<void> {
   const type = extname(imagePath).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
-  const res = await fetch(`${UPLOAD_URL}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
+  const res = await request(`${UPLOAD_URL}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': type },
     body: await openAsBlob(imagePath),
