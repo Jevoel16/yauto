@@ -23,6 +23,13 @@
 - Choice: the queue item state machine deletes files only after the upload returns a video id.
 - Trade-off: an interrupted run can leave a duplicate upload; it never loses a video.
 
+## The queue lock is a named pipe, not a lock file
+
+- Problem: the dashboard and the daily task can run at the same time and post the same video twice.
+- Options: a lock file holding the process ID, or a named pipe that only one process can own.
+- Choice: the pipe. Windows closes it when the process ends, even in a crash, so there is no stale lock to detect.
+- Trade-off: you can't see the lock in the folder, and it only works on Windows and Linux.
+
 ## ffmpeg-static for Shorts
 
 - Options: ffmpeg installed system-wide, or the `ffmpeg-static` package.

@@ -94,6 +94,19 @@ test('an upload interrupted last run is retried', async () => {
   });
 });
 
+test('a second run at the same time is refused and the video goes out once', async () => {
+  const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
+  const fetchMock = fakeYouTube();
+
+  const results = await Promise.allSettled([
+    uploadNext(config, () => {}),
+    uploadNext(config, () => {}),
+  ]);
+
+  assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(fetchMock.mock.callCount(), 2);
+});
+
 test('leftover files from an uploaded item are cleaned without uploading again', async () => {
   const config = await setup({ 'a.mp4': 'video', 'a.json': JSON.stringify({ title: 'A' }) });
   await saveState(config.queueDir, { 'a.mp4': { status: 'uploaded', videoId: 'old' } });

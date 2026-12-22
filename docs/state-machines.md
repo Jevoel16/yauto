@@ -26,6 +26,7 @@ Any other pair throws `InvalidTransitionError`.
 
 What must stay true:
 
+- Every change to `state.json` happens inside `withQueueLock` (`src/queue/lock.ts`), so two processes can't overwrite each other or send the same video.
 - Local files are only deleted on `uploaded → cleaned`, so a video is never lost before YouTube has it.
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
 - An item stuck in `uploading` after a crash may already be on YouTube. It is retried, which can create a duplicate. That's rarer and easier to fix than losing a video.
@@ -50,7 +51,7 @@ Owner: `public/machines.js` (`loadTransition`). One per panel: the schedule and 
 
 ## Dashboard action
 
-Owner: `public/machines.js` (`actionTransition`). Upload next and Retry share it, so only one change runs at a time and every button is disabled while it does. The server also refuses a second upload with 409.
+Owner: `public/machines.js` (`actionTransition`). Upload next and Retry share it, so only one change runs at a time and every button is disabled while it does. The queue lock also refuses a second upload, from any process, with 409.
 
 | State     | Data    | Screen                                  |
 | --------- | ------- | --------------------------------------- |

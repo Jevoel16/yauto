@@ -37,7 +37,7 @@ test('describeItem covers every status', () => {
   assert.equal(describeItem(entry({ status: 'queued' }, false)), 'needs a .json metadata file');
   assert.equal(
     describeItem(entry({ status: 'uploading', attempts: 1 })),
-    'interrupted, retries on the next run',
+    'uploading now, or interrupted and retried on the next run',
   );
   assert.equal(
     describeItem(entry({ status: 'cleaned', videoId: 'v1' })),

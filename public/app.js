@@ -92,7 +92,7 @@ function noteFor(entry) {
         ? null
         : `Needs ${entry.name.replace(/\.[^.]+$/, '')}.json next to it.`;
     case 'uploading':
-      return 'Interrupted last time. Retries on the next run.';
+      return 'Uploading now, or interrupted and retried on the next run.';
     case 'uploaded':
     case 'cleaned':
       return h('a', { href: `https://youtu.be/${s.videoId}` }, `youtu.be/${s.videoId}`);

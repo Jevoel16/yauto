@@ -2,6 +2,7 @@ import type { Config } from '../config.ts';
 import { getAccessToken } from '../auth/oauth.ts';
 import { AppError } from '../errors.ts';
 import { MAX_ATTEMPTS, canUpload, transition, type ItemState } from '../queue/item-machine.ts';
+import { withQueueLock } from '../queue/lock.ts';
 import {
   listItems,
   loadState,
@@ -39,7 +40,7 @@ export function describeItem(entry: QueueEntry): string {
     case 'queued':
       return entry.hasMetadata ? 'waiting' : 'needs a .json metadata file';
     case 'uploading':
-      return 'interrupted, retries on the next run';
+      return 'uploading now, or interrupted and retried on the next run';
     case 'uploaded':
     case 'cleaned':
       return `uploaded as https://youtu.be/${s.videoId}`;
@@ -64,7 +65,11 @@ export async function showQueue(config: Config, log: Log): Promise<void> {
   for (const entry of entries) log(`${entry.name}: ${describeItem(entry)}`);
 }
 
-export async function retryItem(config: Config, name: string, log: Log): Promise<void> {
+export function retryItem(config: Config, name: string, log: Log): Promise<void> {
+  return withQueueLock(config.queueDir, () => resetItem(config, name, log));
+}
+
+async function resetItem(config: Config, name: string, log: Log): Promise<void> {
   const state = await loadState(config.queueDir);
   const current = stateOf(state, name);
   if (current.status !== 'failed') throw new AppError(`${name} is ${current.status}, not failed.`);

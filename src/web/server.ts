@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.ts';
-import { AppError } from '../errors.ts';
+import { AppError, ConflictError } from '../errors.ts';
 import { getProgress, getQueue, retryItem } from '../services/report.ts';
 import { uploadNext } from '../services/upload-next.ts';
 
@@ -84,8 +84,6 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 export function createDashboard(config: Config, log: Log): Server {
-  let uploading = false;
-
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     const key = `${req.method} ${path}`;
@@ -107,17 +105,11 @@ export function createDashboard(config: Config, log: Log): Server {
       case 'GET /api/progress':
         return sendJson(res, 200, { tiers: await getProgress(config) });
       case 'POST /api/upload': {
-        if (uploading) throw new HttpError(409, 'An upload is already running.');
-        uploading = true;
         const lines: string[] = [];
-        try {
-          await uploadNext(config, (line) => {
-            lines.push(line);
-            log(line);
-          });
-        } finally {
-          uploading = false;
-        }
+        await uploadNext(config, (line) => {
+          lines.push(line);
+          log(line);
+        });
         return sendJson(res, 200, { lines });
       }
       case 'POST /api/retry': {
@@ -148,6 +140,7 @@ export function createDashboard(config: Config, log: Log): Server {
     // The one place request errors are turned into a response: { error: message }.
     route(req, res).catch((error: unknown) => {
       if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
+      if (error instanceof ConflictError) return sendJson(res, 409, { error: error.message });
       if (error instanceof AppError) return sendJson(res, 400, { error: error.message });
       log(`Unexpected error: ${(error as Error).stack ?? String(error)}`);
       sendJson(res, 500, { error: 'Something went wrong. Check the terminal for details.' });
