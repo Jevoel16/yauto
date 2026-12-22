@@ -21,7 +21,7 @@ This is a local CLI with no user accounts. The only server is the dashboard, whi
 
 Extra items for this app:
 
-- The OAuth token file is written with mode `600` to `TOKEN_PATH` (default `tokens/`, git-ignored).
+- The OAuth token is saved in `%LOCALAPPDATA%\yauto` by default, outside the project. Only your Windows account, administrators and the system can open that folder. The file also gets mode `600`, but Windows ignores it, so a custom `TOKEN_PATH` is only as private as the folder it points to.
 - Sign-in uses PKCE and a random `state`, and the callback server listens on `127.0.0.1` only, for 5 minutes at most.
 - The dashboard refuses any `Host` other than `127.0.0.1:<PORT>` or `localhost:<PORT>`, which blocks DNS rebinding.
 - The dashboard serves a fixed list of files from `public/`, so a request path can't read anything else.

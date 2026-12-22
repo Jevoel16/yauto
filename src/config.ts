@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { AppError } from './errors.ts';
 
 export type Config = {
@@ -9,6 +11,11 @@ export type Config = {
 };
 
 type Env = Record<string, string | undefined>;
+
+// Windows ignores file modes, so the token sits in the user's own profile, which other accounts can't open.
+function defaultTokenPath(env: Env): string {
+  return join(env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'yauto', 'youtube.json');
+}
 
 export function loadConfig(env: Env = process.env): Config {
   const missing = ['YT_CLIENT_ID', 'YT_CLIENT_SECRET'].filter((key) => !env[key]);
@@ -28,6 +35,6 @@ export function loadConfig(env: Env = process.env): Config {
     clientSecret: env.YT_CLIENT_SECRET!,
     port,
     queueDir: env.QUEUE_DIR || 'queue',
-    tokenPath: env.TOKEN_PATH || 'tokens/youtube.json',
+    tokenPath: env.TOKEN_PATH || defaultTokenPath(env),
   };
 }

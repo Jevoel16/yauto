@@ -70,13 +70,13 @@ Set the variables in `.env`, using `.env.example` as the template.
 <details>
 <summary>Variables</summary>
 
-| Name               | Required | Default               | What it is                               |
-| ------------------ | -------- | --------------------- | ---------------------------------------- |
-| `YT_CLIENT_ID`     | yes      |                       | OAuth client ID (Desktop app)            |
-| `YT_CLIENT_SECRET` | yes      |                       | OAuth client secret                      |
-| `PORT`             | no       | `5317`                | Local port for sign-in and the dashboard |
-| `QUEUE_DIR`        | no       | `queue`               | Folder with the videos to upload         |
-| `TOKEN_PATH`       | no       | `tokens/youtube.json` | Where the sign-in token is saved         |
+| Name               | Required | Default                             | What it is                               |
+| ------------------ | -------- | ----------------------------------- | ---------------------------------------- |
+| `YT_CLIENT_ID`     | yes      |                                     | OAuth client ID (Desktop app)            |
+| `YT_CLIENT_SECRET` | yes      |                                     | OAuth client secret                      |
+| `PORT`             | no       | `5317`                              | Local port for sign-in and the dashboard |
+| `QUEUE_DIR`        | no       | `queue`                             | Folder with the videos to upload         |
+| `TOKEN_PATH`       | no       | `%LOCALAPPDATA%\yauto\youtube.json` | Where the sign-in token is saved         |
 
 </details>
 
