@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCutArgs, parseTime } from '../src/shorts/cut.ts';
+import { buildCutArgs, checkFile, parseTime } from '../src/shorts/cut.ts';
 import { shortFileName } from '../src/services/cut-short.ts';
 import { AppError } from '../src/errors.ts';
 
@@ -30,4 +30,8 @@ test('buildCutArgs rejects an end before the start and clips over 3 minutes', ()
 
 test('shortFileName names the clip after its source and start time', () => {
   assert.equal(shortFileName('videos/ep1-review.mp4', 80), 'ep1-review-short-80s.mp4');
+});
+
+test('checkFile refuses a file with another hash', async () => {
+  await assert.rejects(checkFile(import.meta.filename, 'abc'), /official build/);
 });
