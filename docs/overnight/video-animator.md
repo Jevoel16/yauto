@@ -24,6 +24,11 @@ Work in this order, inside your folder:
 9. `<name>.srt`, written by your build script from the captions and their times. Spell names the way the story does, not the way the voice needs them.
 10. Delete test frames and other leftovers. Keep the scripts, art, voices and music.
 
+On screen:
+
+- Keep captions and the @sprucetrap16 handle about 170 px from the sides and out of the bottom fifth, where the Shorts and Reels buttons and title sit.
+- Never more than 3 full-screen flashes in any second. They can trigger seizures.
+
 This PC has 8 GB of memory: run one heavy command at a time, and at most 3 frames at once.
 
 When you get a list of problems, fix those, render again and leave the rest as it is.
