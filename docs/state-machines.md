@@ -37,7 +37,8 @@ Any other pair throws `InvalidTransitionError`.
 What must stay true:
 
 - Every change to `state.json` happens inside `withQueueLock` (`src/queue/lock.ts`), so two processes can't overwrite each other or send the same video.
-- Local files are only deleted on `uploaded → cleaned`, which needs YouTube to report the video as processed. A thumbnail is kept if it never reached YouTube or another queued video uses it.
+- Local files are only deleted on `uploaded → cleaned`, which needs YouTube to report the video as processed. A thumbnail is kept if it never reached YouTube or another queued video uses it. The video is deleted last, so a clean-up that stops halfway is finished by the next run.
+- A video YouTube doesn't list stays `uploaded` and keeps its files and id. It may be private on another channel than the one signed in.
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
 - The session is saved before any video bytes are sent. After a crash or a lost reply, the next try asks YouTube what it already has, then continues or takes the finished video's id. A duplicate is only possible if YouTube has dropped the session by then.
 

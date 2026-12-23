@@ -1,6 +1,6 @@
 import { afterEach, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rename, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../src/config.ts';
@@ -144,6 +144,36 @@ test('files stay while YouTube is processing, and when processing fails', async 
     assert.equal((await readdir(config.queueDir)).length, 4);
     mock.restoreAll();
   }
+});
+
+test('a video YouTube does not list keeps its files and its id', async () => {
+  const config = await uploadedQueue(true);
+  mock.method(globalThis, 'fetch', async () => Response.json({ items: [] }));
+  const lines: string[] = [];
+  await uploadNext(config, (line) => lines.push(line));
+  assert.ok(lines.some((l) => l.includes("isn't on the channel")));
+  const saved = (await loadState(config.queueDir))['a.mp4'];
+  assert.ok(saved?.status === 'uploaded' && saved.videoId === 'v1');
+  assert.equal((await readdir(config.queueDir)).length, 4);
+});
+
+test('a clean-up that fails halfway is finished by the next run', async () => {
+  const config = await uploadedQueue(true);
+  const thumbnail = join(config.queueDir, 'a.png');
+  // A folder can't be deleted as a file, like one another program has open.
+  await rm(thumbnail);
+  await mkdir(thumbnail);
+  fakeYouTube({ uploadStatus: 'processed' });
+  await uploadNext(config, () => {});
+  assert.deepEqual((await readdir(config.queueDir)).sort(), [
+    'a.json',
+    'a.mp4',
+    'a.png',
+    'state.json',
+  ]);
+  await rm(thumbnail, { recursive: true });
+  await uploadNext(config, () => {});
+  assert.deepEqual(await readdir(config.queueDir), ['state.json']);
 });
 
 test('a thumbnail that never reached YouTube is kept', async () => {

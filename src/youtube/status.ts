@@ -4,7 +4,10 @@ import { apiError } from './api.ts';
 const VIDEOS_URL = 'https://www.googleapis.com/youtube/v3/videos';
 
 export type Processing =
-  { status: 'processing' } | { status: 'processed' } | { status: 'failed'; error: string };
+  | { status: 'processing' }
+  | { status: 'processed' }
+  | { status: 'missing' }
+  | { status: 'failed'; error: string };
 
 type VideoStatus = { uploadStatus?: string; failureReason?: string; rejectionReason?: string };
 
@@ -16,7 +19,8 @@ export async function getProcessing(accessToken: string, videoId: string): Promi
   });
   if (!res.ok) throw await apiError(res, 'Checking the video');
   const video = ((await res.json()) as { items?: { status: VideoStatus }[] }).items?.[0];
-  if (!video) return { status: 'failed', error: 'The video is no longer on YouTube.' };
+  // Deleted, or private on another channel than the one signed in now.
+  if (!video) return { status: 'missing' };
 
   const { uploadStatus, failureReason, rejectionReason } = video.status;
   switch (uploadStatus) {

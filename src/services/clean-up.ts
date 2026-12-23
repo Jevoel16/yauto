@@ -47,15 +47,20 @@ async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Upload
     case 'processing':
       log(`YouTube is still processing ${item.name}. Its files stay until that's done.`);
       return;
+    case 'missing':
+      log(
+        `${link} (${item.name}) isn't on the channel you're signed in to. Its files were kept. If you deleted it there, delete them too. If you use another channel, run auth again.`,
+      );
+      return;
     case 'failed':
       log(`${item.name} has a problem on YouTube: ${processing.error} Its files were kept.`);
       return apply(item, { type: 'PROCESSING_FAILED', error: processing.error });
     case 'processed': {
       const thumbnail = await unusedThumbnail(ctx, item, current);
-      // The video goes first: while it's here, a failure leaves everything for the next run.
-      await deleteFile(item.videoPath);
+      // The video goes last: while it's here, the next run tries again if one of these fails.
       if (thumbnail) await deleteFile(thumbnail);
       if (item.metaPath) await deleteFile(item.metaPath);
+      await deleteFile(item.videoPath);
       await apply(item, { type: 'FILES_DELETED' });
       log(`Deleted the local files for ${item.name}.`);
     }
