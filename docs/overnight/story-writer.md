@@ -27,7 +27,7 @@ Facts:
 - Use your own words. Don't retell somebody's recent book, film or video.
 - A real legend stays credited to the people who tell it. Don't present an invented one as theirs.
 
-Only write what pixel art can show: few characters, clear shapes, one idea per scene. Narration is about 2 to 2.5 words a second.
+Only write what pixel art can show: few characters, clear shapes, one idea per scene. Narration is about 2 to 2.5 words a second. Pick character names an English voice can say cleanly, and none that could sound like a swear word.
 
 If you were given a change, edit the existing `story.md` and keep what the user didn't mention.
 
