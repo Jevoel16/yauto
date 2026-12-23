@@ -1,0 +1,18 @@
+size = [20, 8]
+
+[palette]
+"." = "transparent"
+"w" = "#f4f4f4"
+"s" = "#c8dcf0"
+
+[[frames]]
+rows = """
+.......wwwww........
+.....wwwwwwwww......
+....wwwwwwwwwww.ww..
+..wwwwwwwwwwwwwwwww.
+.wwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwww
+sswwwwssswwwwwsswwws
+.ssssssssssssssssss.
+"""

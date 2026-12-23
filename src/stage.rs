@@ -3,6 +3,7 @@
 use crate::anim::{fade, pose_at};
 use crate::image;
 use crate::scene::{Font, Item, Kind, Scene};
+use crate::sprite;
 use crate::text::{self, PIXEL_GRID, Style};
 use crate::values::{Background, Canvas};
 use tiny_skia::{
@@ -31,7 +32,8 @@ enum Art {
     },
     /// `density` is how many picture pixels cover one canvas pixel.
     Picture {
-        pixmap: Pixmap,
+        frames: Vec<Pixmap>,
+        fps: u32,
         density: f32,
         quality: FilterQuality,
     },
@@ -103,10 +105,13 @@ impl Actor<'_> {
                 canvas.fill_path(path, &paint, FillRule::Winding, place, None);
             }
             Art::Picture {
-                pixmap,
+                frames,
+                fps,
                 density,
                 quality,
             } => {
+                let step = ((t - item.start).max(0.0) * f64::from(*fps) + 1e-3) as usize;
+                let pixmap = &frames[step % frames.len()];
                 let paint = PixmapPaint {
                     opacity,
                     quality: *quality,
@@ -163,7 +168,8 @@ fn prepare(item: &Item) -> Result<Actor<'_>, String> {
         .flatten()
         .fold(0.0, f32::max);
     let smooth = |pixmap: Pixmap, density: f32| Art::Picture {
-        pixmap,
+        frames: vec![pixmap],
+        fps: 1,
         density,
         quality: FilterQuality::Bilinear,
     };
@@ -224,7 +230,8 @@ fn prepare(item: &Item) -> Result<Actor<'_>, String> {
             ];
             let art = match font {
                 Font::Pixel => Art::Picture {
-                    pixmap,
+                    frames: vec![pixmap],
+                    fps: 1,
                     density,
                     quality: FilterQuality::Nearest,
                 },
@@ -245,6 +252,40 @@ fn prepare(item: &Item) -> Result<Actor<'_>, String> {
             };
             let density = pixmap.width() as f32 / shown;
             ([shown, height], smooth(pixmap, density))
+        }
+        Kind::Sprite {
+            file,
+            pixel,
+            frame_size,
+            frames,
+            fps,
+            flip,
+            tile,
+        } => {
+            let sprite = sprite::load(file, *frame_size)?;
+            let count = sprite.frames.len();
+            let all: Vec<usize> = (1..=count).collect();
+            let chosen = if frames.is_empty() { &all } else { frames };
+            let mut pictures = Vec::with_capacity(chosen.len());
+            for n in chosen {
+                let frame = n
+                    .checked_sub(1)
+                    .and_then(|i| sprite.frames.get(i))
+                    .ok_or_else(|| {
+                        format!("frames: there is no frame {n}, the sprite has {count}")
+                    })?;
+                pictures
+                    .push(sprite::tile(frame, *tile, *flip).ok_or("tile: it's too large to draw")?);
+            }
+            let side = |px: u32| (px * pixel) as f32;
+            let size = [side(pictures[0].width()), side(pictures[0].height())];
+            let art = Art::Picture {
+                frames: pictures,
+                fps: fps.unwrap_or(sprite.fps),
+                density: 1.0 / *pixel as f32,
+                quality: FilterQuality::Nearest,
+            };
+            (size, art)
         }
     };
     Ok(Actor { item, art, size })

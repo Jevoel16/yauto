@@ -53,6 +53,16 @@ fn check_describes_the_example() {
 }
 
 #[test]
+fn check_accepts_every_example() {
+    for entry in std::fs::read_dir("examples").unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "toml") {
+            assert!(ok(&["check", path.to_str().unwrap()]).starts_with("ok: "));
+        }
+    }
+}
+
+#[test]
 fn frame_writes_a_png_and_knows_the_end() {
     let dir = TempDir::new("frame");
     let png = dir.file("a.png");

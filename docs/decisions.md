@@ -36,6 +36,12 @@
 - Choice: look at the item's moves, draw the text at the largest scale it reaches and shrink from there.
 - Trade-off: a bigger picture in memory for items that grow a lot.
 
+## videogen reads sprite specs itself
+- Problem: sprites are made with spritegen, as TOML.
+- Options: depend on the spritegen crate, run `spritegen.exe`, or read the format here.
+- Choice: read it here, about 100 lines. The crate would bring a window library along, and running the program would make every sprite a second install.
+- Trade-off: a change to the sprite format has to be made in both projects.
+
 ## Fonts
 Montserrat Medium and Silkscreen are both under the SIL Open Font License, which allows bundling. Their licences are in `assets/fonts/`. Windows fonts can't be bundled, but a scene file can point at them.
 

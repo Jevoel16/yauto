@@ -78,7 +78,7 @@ Each `[[scenes.items]]` is drawn on top of the ones before it. Times count from 
 
 | Field | Meaning |
 |---|---|
-| `type` | `text`, `rect`, `circle` or `image` |
+| `type` | `text`, `rect`, `circle`, `image` or `sprite` |
 | `at` | Position, `[across, down]`. Default the centre of the canvas |
 | `anchor` | Which point of the item sits on `at`: `center` (default), `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right` |
 | `start`, `end` | When it's on screen. Default the whole scene |
@@ -94,6 +94,7 @@ Each `[[scenes.items]]` is drawn on top of the ones before it. Times count from 
 | `rect` | `size = [width, height]`, `colour`, `radius` for round corners |
 | `circle` | `radius`, `colour` |
 | `image` | `file` (PNG), `width`. The height follows the image |
+| `sprite` | See Pixel art below |
 
 `font` is `"sans"` (Montserrat, the default), `"pixel"` (Silkscreen) or the path of a `.ttf` or `.otf` file, such as `"C:/Windows/Fonts/segoeuib.ttf"`.
 
@@ -109,3 +110,21 @@ moves = [
 A move goes from wherever the item is to the values in `to`: `at`, `scale`, `rotate`, `opacity`. The item's own fields are where it begins. Moves run in order and can't overlap; put everything that changes at once in one `to`.
 
 `ease` is `in-out` (default), `linear`, `in`, `out` or `back` (goes a little too far, then settles).
+
+### Pixel art
+
+A `sprite` item plays a spritegen spec or a PNG sheet. Every pixel becomes a square block, and positions are rounded to whole pixels, so it stays sharp.
+
+| Field | Meaning |
+|---|---|
+| `file` | A spritegen `.toml` or a `.png`. spritegen itself doesn't have to be installed |
+| `pixel` | Canvas pixels per sprite pixel, a whole number. Default 8 |
+| `frame_size` | `[width, height]` of one frame, for a PNG sheet. Frames are read left to right, then down |
+| `frames` | Which frames to play, counted from 1: `[1, 2, 1, 3]`. Default all |
+| `fps` | Animation speed. Default the spec's `fps`, or 8 |
+| `flip` | `true` mirrors it left to right |
+| `tile` | `[across, down]` repeats it, for floors and backgrounds |
+
+`rotate` and `scale` aren't allowed on sprites or on text with `font = "pixel"`, because they would blur them. Pixel text is drawn in steps of 8, so `font_size` is rounded to the nearest multiple of 8.
+
+Use the same `pixel` for everything in a scene, or the art looks like it comes from two different games. The animation speed doesn't change when a video is stretched.

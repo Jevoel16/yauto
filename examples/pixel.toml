@@ -1,0 +1,89 @@
+# 8 seconds of pixel art: spritegen specs, a PNG sheet, a tiled floor and the pixel font.
+# Every sprite uses pixel = 10, so all the pixels on screen are the same size.
+size = "landscape"
+fps = 30
+duration = 8
+background = ["#41a6f6", "#a8d8f8"]
+
+[[scenes]]
+name = "walk"
+duration = 6
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/cloud.toml"
+pixel = 10
+at = ["20%", "22%"]
+moves = [{ start = 0, end = 6, ease = "linear", to = { at = ["30%", "22%"] } }]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/cloud.toml"
+pixel = 10
+flip = true
+at = ["78%", "34%"]
+moves = [{ start = 0, end = 6, ease = "linear", to = { at = ["84%", "34%"] } }]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/grass.toml"
+pixel = 10
+tile = [12, 1]
+anchor = "top-left"
+at = [0, 920]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/slime-sheet.png"
+frame_size = [12, 10]
+fps = 4
+pixel = 10
+anchor = "bottom"
+at = ["78%", 920]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/knight.toml"
+pixel = 10
+anchor = "bottom"
+at = [-80, 920]
+end = 4
+moves = [{ start = 0, end = 4, ease = "linear", to = { at = [1200, 920] } }]
+
+# The knight stops, so one frame is held.
+[[scenes.items]]
+type = "sprite"
+file = "assets/knight.toml"
+frames = [1]
+pixel = 10
+anchor = "bottom"
+at = [1200, 920]
+start = 4
+
+[[scenes.items]]
+type = "text"
+text = "!"
+font = "pixel"
+font_size = 160
+colour = "#b13e53"
+at = [1200, 640]
+start = 4.4
+
+[[scenes]]
+name = "end"
+background = "#1a1c2c"
+transition = { type = "black", duration = 0.6 }
+
+[[scenes.items]]
+type = "text"
+text = "To be continued"
+font = "pixel"
+font_size = 120
+colour = "#ffcd75"
+at = ["50%", "42%"]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/slime.toml"
+pixel = 10
+at = ["50%", "66%"]

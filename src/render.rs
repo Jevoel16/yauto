@@ -125,4 +125,30 @@ start = 0.8
         );
         assert!(err.contains("gone.png"), "{err}");
     }
+
+    #[test]
+    fn sprites_animate_and_keep_hard_edges() {
+        let folder = std::env::temp_dir().join(format!("videogen-sprite-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let spec = "size = [2, 1]\nfps = 5\n[palette]\n\"a\" = \"#ff0000\"\n\"b\" = \"#00ff00\"\n\
+                    [[frames]]\nrows = \"ab\"\n[[frames]]\nrows = \"ba\"\n";
+        std::fs::write(folder.join("two.toml"), spec).unwrap();
+        let text = "size = \"32x16\"\nfps = 10\nduration = 1\n[[scenes]]\n[[scenes.items]]\n\
+                    type = \"sprite\"\nfile = \"two.toml\"\npixel = 6\nat = [3.4, 2]\nanchor = \"top-left\"\n";
+        let video = parse(text, &folder, None).unwrap();
+        let mut renderer = Renderer::new(&video);
+        let row = |renderer: &mut Renderer, n| (0..32).map(|x| pixel(renderer, n, x, 5)).collect();
+        let picture = |a: [u8; 3], b: [u8; 3]| {
+            let mut row = vec![[0u8; 3]; 32];
+            row[3..9].fill(a);
+            row[9..15].fill(b);
+            row
+        };
+        let (red, green) = ([255, 0, 0], [0, 255, 0]);
+        let first: Vec<[u8; 3]> = row(&mut renderer, 1);
+        let second: Vec<[u8; 3]> = row(&mut renderer, 2);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(first, picture(red, green));
+        assert_eq!(second, picture(green, red));
+    }
 }

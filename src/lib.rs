@@ -3,6 +3,7 @@ pub mod ffmpeg;
 pub mod image;
 pub mod render;
 pub mod scene;
+pub mod sprite;
 pub mod stage;
 pub mod text;
 pub mod timeline;

@@ -65,6 +65,31 @@ pub enum Kind {
         file: PathBuf,
         width: Option<f32>,
     },
+    Sprite {
+        file: PathBuf,
+        /// Canvas pixels per sprite pixel.
+        pixel: u32,
+        frame_size: Option<[u32; 2]>,
+        /// Which frames to play, counted from 1. Empty plays all of them.
+        frames: Vec<usize>,
+        fps: Option<u32>,
+        flip: bool,
+        tile: [u32; 2],
+    },
+}
+
+impl Kind {
+    /// Pixel art has to stay on whole pixels, so it can't be scaled or turned.
+    fn is_pixel_art(&self) -> bool {
+        matches!(
+            self,
+            Kind::Sprite { .. }
+                | Kind::Text {
+                    font: Font::Pixel,
+                    ..
+                }
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,6 +146,7 @@ enum RawKind {
     Rect,
     Circle,
     Image,
+    Sprite,
 }
 
 impl RawKind {
@@ -130,6 +156,7 @@ impl RawKind {
             RawKind::Rect => "rect",
             RawKind::Circle => "circle",
             RawKind::Image => "image",
+            RawKind::Sprite => "sprite",
         }
     }
 }
@@ -193,6 +220,12 @@ struct RawItem {
     radius: Option<Length>,
     file: Option<String>,
     width: Option<Length>,
+    pixel: Option<u32>,
+    frame_size: Option<[u32; 2]>,
+    frames: Option<Vec<usize>>,
+    fps: Option<u32>,
+    flip: Option<bool>,
+    tile: Option<[u32; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -453,8 +486,22 @@ fn check_item(
         });
     }
 
+    let kind = check_kind(&raw, canvas, folder).map_err(fail)?;
+    if kind.is_pixel_art() {
+        let turned = base.rotate != 0.0 || moves.iter().any(|m| m.rotate.is_some());
+        let resized = raw.scale.is_some() || moves.iter().any(|m| m.scale.is_some());
+        for (field, set, size) in [
+            ("rotate", turned, "it has to stay upright"),
+            ("scale", resized, "use pixel or font_size for its size"),
+        ] {
+            if set {
+                return Err(fail(format!("{field}: this would blur pixel art, {size}")));
+            }
+        }
+    }
+
     Ok(Item {
-        kind: check_kind(&raw, canvas, folder).map_err(fail)?,
+        kind,
         anchor: raw.anchor.share(),
         start: clock.scaled(start),
         end: clock.scaled(end),
@@ -486,7 +533,7 @@ fn opacity(field: &str, value: Option<f64>) -> Result<Option<f32>, String> {
 
 fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, String> {
     use RawKind::*;
-    let used: [(&str, bool, &[RawKind]); 9] = [
+    let used: &[(&str, bool, &[RawKind])] = &[
         ("colour", raw.colour.is_some(), &[Text, Rect, Circle]),
         ("text", raw.text.is_some(), &[Text]),
         ("font", raw.font.is_some(), &[Text]),
@@ -495,11 +542,17 @@ fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, Stri
         ("wrap", raw.wrap.is_some(), &[Text]),
         ("size", raw.size.is_some(), &[Rect]),
         ("radius", raw.radius.is_some(), &[Rect, Circle]),
-        ("file", raw.file.is_some(), &[Image]),
+        ("file", raw.file.is_some(), &[Image, Sprite]),
+        ("width", raw.width.is_some(), &[Image]),
+        ("pixel", raw.pixel.is_some(), &[Sprite]),
+        ("frame_size", raw.frame_size.is_some(), &[Sprite]),
+        ("frames", raw.frames.is_some(), &[Sprite]),
+        ("fps", raw.fps.is_some(), &[Sprite]),
+        ("flip", raw.flip.is_some(), &[Sprite]),
+        ("tile", raw.tile.is_some(), &[Sprite]),
     ];
-    let width = ("width", raw.width.is_some(), &[Image][..]);
-    for (field, set, kinds) in used.into_iter().chain([width]) {
-        if set && !kinds.contains(&raw.kind) {
+    for (field, set, kinds) in used {
+        if *set && !kinds.contains(&raw.kind) {
             return Err(format!(
                 "{field}: a {} item doesn't use this field",
                 raw.kind.name()
@@ -569,6 +622,22 @@ fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, Stri
                 .map(|w| positive("width", w.px(canvas.width)))
                 .transpose()?,
         }),
+        Sprite => {
+            let between = |field: &str, value: u32, max: u32| match value {
+                v if (1..=max).contains(&v) => Ok(v),
+                v => Err(format!("{field}: {v} is out of range, use 1 to {max}")),
+            };
+            let [across, down] = raw.tile.unwrap_or([1, 1]);
+            Ok(Kind::Sprite {
+                file: folder.join(raw.file.as_ref().ok_or_else(|| need("file"))?),
+                pixel: between("pixel", raw.pixel.unwrap_or(8), 256)?,
+                frame_size: raw.frame_size,
+                frames: raw.frames.clone().unwrap_or_default(),
+                fps: raw.fps.map(|fps| between("fps", fps, 120)).transpose()?,
+                flip: raw.flip.unwrap_or(false),
+                tile: [between("tile", across, 512)?, between("tile", down, 512)?],
+            })
+        }
     }
 }
 
@@ -743,6 +812,12 @@ size = ["50%", 20]
             read("size = \"320x180\"\nfps = 30\nduration = 1")
                 .unwrap_err()
                 .contains("[[scenes]]")
+        );
+        let sprite = "type = \"sprite\"\nfile = \"a.png\"\nscale = 1.5";
+        let err = error("type = \"rect\"\nsize = [\"50%\", 20]", sprite);
+        assert!(
+            err.ends_with("scale: this would blur pixel art, use pixel or font_size for its size"),
+            "{err}"
         );
         assert!(error("end = 1.5", "opacity = nan").contains("opacity: NaN is out of range"));
     }
