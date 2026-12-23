@@ -5,7 +5,7 @@ description: Make a video of an exact length from a prompt with the local videog
 
 # Videos with videogen
 
-`videogen` is installed at `C:\Users\Admin\.cargo\bin\videogen.exe` (on PATH). Source: `C:\Users\Admin\Desktop\Coding Subjects\Projects\videogen`. Read `docs/spec.md` there before writing a scene file, and `examples/` for one of each kind.
+`videogen` is installed at `C:\Users\Admin\.cargo\bin\videogen.exe` (on PATH). Source: `C:\Users\Admin\Desktop\youtube-auto\video`. Read `docs/spec.md` there before writing a scene file, and `examples/` for one of each kind.
 
 ## Steps
 
@@ -16,7 +16,7 @@ description: Make a video of an exact length from a prompt with the local videog
    - sound: silent, an audio file of theirs, a Windows voice-over, or voice over music
    Language isn't a question: use English unless the user says Taglish or Tagalog (see "Language" below).
    "Make a 20-second vertical intro for Hati, no sound" settles everything, so don't ask.
-2. **Pick the folder.** Use the project's own video or media folder if it has one. Otherwise use `C:\Users\Admin\Desktop\Coding Subjects\Projects\videogen\out\<name>\`, which git ignores.
+2. **Pick the folder.** Use the project's own video or media folder if it has one. Otherwise use `C:\Users\Admin\Desktop\youtube-auto\video\out\<name>\`, which git ignores.
 3. **Gather the facts.** For a video about a project, read its README and colours first, so the words and palette are real. Never invent features or numbers.
 4. **Story first, when there is one.** Follow "Story and storyboard" below and wait for the user's yes before animating.
 5. **Write `<name>.toml`.** Use `fps = 30` unless asked. Leave `duration` off the last scene so it fills the rest. Give each scene one idea, keep text on screen for at least 1 s per 3 words, and keep it 5% away from the edges.
@@ -91,7 +91,7 @@ If a length isn't a whole number of frames, videogen names the two nearest ones.
 
 ## Sending a video to yauto
 
-yauto (`C:\Users\Admin\Desktop\youtube-auto`) uploads to the user's YouTube channel. It takes whatever is in its `queue` folder, in name order. Only do this when the user asks to send, queue or upload a video. Never run yauto's `upload` yourself.
+yauto (`C:\Users\Admin\Desktop\youtube-auto`, the project videogen lives in) uploads to the user's YouTube channel. It takes whatever is in its `queue` folder, in name order. Only do this when the user asks to send, queue or upload a video. Never run yauto's `upload` yourself.
 
 1. **Prepare next to the MP4**, with one shared name such as `001-the-empty-block`. Look in the queue folder for the next free number.
    - `.json` with `title` (1 to 100 characters), `description`, `tags`, `thumbnail` and `privacy`. No other fields except `publishAt`, `categoryId` and `madeForKids`, and no `<` or `>` in the text.

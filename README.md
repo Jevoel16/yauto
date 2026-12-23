@@ -1,7 +1,7 @@
 <a id="top"></a>
 
 <h1 align="center">Yauto</h1>
-<p align="center">Uploads one of my own videos to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
+<p align="center">Makes my videos from a prompt, uploads one to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
 
 <p align="center">
   <a href="https://github.com/Jevoel16/yauto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/yauto/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
@@ -22,22 +22,24 @@ I make anime recap and ranking videos for my channel. I built this so I can reco
 
 ## Features
 
+- Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
 - Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
 - Deletes the local video on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
-- Shows subscribers, watch hours, Shorts views and uploads against both monetization tiers.
-- A local dashboard shows the upload schedule day by day and the Partner Program numbers, with buttons to upload the next video and retry a stuck one.
+- A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against both monetization tiers, with buttons to upload the next video and retry a stuck one.
 - Runs daily from Windows Task Scheduler.
 
 ## Tech Stack
 
-Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v3 · YouTube Analytics API v2
+Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v3 · YouTube Analytics API v2 · Rust 1.100.0 for the video maker
 
 ## Architecture
 
 ```mermaid
 flowchart LR
+  Claude[Claude: story and scenes] --> Video[video/: videogen]
+  Video -->|MP4, details, thumbnail| Queue
   Task[Task Scheduler] --> CLI[cli.ts]
   CLI --> Web[web/server.ts]
   Browser[Dashboard page] --> Web
@@ -63,6 +65,8 @@ copy .env.example .env
 npm run dev -- auth
 ```
 
+That's all the uploader needs. To make videos too, follow [Getting Started in video/](video/README.md#getting-started).
+
 ## Configuration
 
 Set the variables in `.env`, using `.env.example` as the template.
@@ -81,6 +85,8 @@ Set the variables in `.env`, using `.env.example` as the template.
 </details>
 
 ## Usage
+
+In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. Any other video works by hand:
 
 Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them.
 
@@ -135,6 +141,7 @@ Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), 
 
 | Folder    | What's in it                                                     |
 | --------- | ---------------------------------------------------------------- |
+| `video/`  | videogen, the Rust program that makes the videos                 |
 | `src/`    | CLI, dashboard server, services, queue, YouTube and auth modules |
 | `public/` | Dashboard page: HTML, CSS and browser JavaScript                 |
 | `test/`   | `node:test` tests                                                |

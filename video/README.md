@@ -4,7 +4,6 @@
 <p align="center">Videos of an exact length from a text file.</p>
 
 <p align="center">
-  <a href="https://github.com/Jevoel16/videogen/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/videogen/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
   <img src="https://img.shields.io/badge/version-0.1.0-informational?style=flat" alt="Version 0.1.0">
   <img src="https://img.shields.io/badge/platform-Windows-blue?style=flat" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/Rust-1.100-orange?style=flat" alt="Rust 1.100">
@@ -20,7 +19,7 @@
 
 ## About
 
-videogen turns a TOML scene file into an MP4 that lasts exactly as long as the file says. I built it so I can describe a video to Claude, get a scene file I can read and change, and render it on my own PC. It does for video what [spritegen](https://github.com/Jevoel16/spriteaigen-rust) does for sprites. Design choices are in [docs/decisions.md](docs/decisions.md).
+videogen turns a TOML scene file into an MP4 that lasts exactly as long as the file says. I built it so I can describe a video to Claude, get a scene file I can read and change, and render it on my own PC. It's the part of [yauto](../README.md) that makes the videos yauto uploads. It does for video what [spritegen](https://github.com/Jevoel16/spriteaigen-rust) does for sprites. Design choices are in [docs/decisions.md](docs/decisions.md).
 
 ## Screenshots
 
@@ -50,7 +49,7 @@ videogen turns a TOML scene file into an MP4 that lasts exactly as long as the f
 - Text that types itself out, numbers that count up, and rings or trails made from one item
 - Glow, shadow, blur and a camera that zooms, pans and turns
 - Pixel art from spritegen specs or PNG sheets, always sharp
-- Voice-over from the voices built into Windows, with music that gets quieter under it
+- Voice-over in English or Taglish with nine moods, from Gemini or offline voices, with music that gets quieter under it
 - Any video clip as a scene, trimmed, looped or frozen to fit
 - `check` names the scene, item and field of a mistake, and `frame` renders one moment to PNG
 
@@ -62,7 +61,7 @@ videogen turns a TOML scene file into an MP4 that lasts exactly as long as the f
 | Scene file | serde 1.0.230, toml 1.2.3 |
 | Drawing | tiny-skia 0.12.0, fontdue 0.9.5, png 0.18.1 |
 | Encoding and decoding | FFmpeg 9.1, installed separately |
-| Speech | Windows System.Speech through PowerShell |
+| Speech | Gemini TTS, Kokoro 82M, VoxCPM2 through llama.cpp, Windows System.Speech |
 | Fonts | Montserrat and Silkscreen (OFL) |
 
 ## Architecture
@@ -76,7 +75,8 @@ flowchart LR
   Anim[anim.rs: moves, paths, orbits] --> Stage
   Soft[soft.rs: glow, shadow, blur] --> Stage
   Clip[footage.rs: clips from disk] --> Stage
-  Voice[voice.rs: Windows voices] --> Audio[audio.rs: exact sample count]
+  Narrate[narrate.rs: Gemini, Kokoro, VoxCPM2] -->|voices folder| Voice[voice.rs: levels each mood]
+  Voice --> Audio[audio.rs: exact sample count]
   Music[Music file] --> Audio
   Render -->|raw frames| FFmpeg
   Audio --> FFmpeg
@@ -89,17 +89,26 @@ Needs Windows, Rust (`winget install Rustlang.Rustup`), the Visual Studio C++ Bu
 
 ```bash
 winget install --id Gyan.FFmpeg --exact --source winget
-git clone https://github.com/Jevoel16/videogen.git
-cd videogen
+git clone https://github.com/Jevoel16/yauto.git
+cd yauto/video
 cargo install --path .
 videogen render examples/intro.toml -o intro.mp4
 ```
 
 Open a new terminal after installing FFmpeg. If it's in a folder that isn't on PATH, set `VIDEOGEN_FFMPEG` to that folder.
 
+Natural voices are optional. `narrate` uses the first one that's set up:
+
+| Voice | Setup |
+|---|---|
+| Gemini, online | A free key saved as the user variable `GEMINI_API_KEY` |
+| Kokoro, offline, English | `powershell -ExecutionPolicy Bypass -File scripts\setup-kokoro.ps1` (500 MB) |
+| VoxCPM2, offline, also Taglish | the same with `setup-voxcpm2.ps1` (3.6 GB, needs a graphics card with 5 GB free) |
+
 ## Usage
 
 ```bash
+videogen narrate story.toml          # makes the voice lines, once
 videogen check  examples/voice.toml
 videogen frame  examples/pixel.toml -o frame.png --at 2.5
 videogen render examples/intro.toml -o intro.mp4
