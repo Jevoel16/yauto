@@ -2,19 +2,24 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
 $url = $in.ReadLine()
+$model = $in.ReadLine()
 $voice = $in.ReadLine()
-$style = $in.ReadLine()
-$text = $in.ReadToEnd()
+# Lines are separated by character 30, and a direction from its text by character 31.
+$lines = $in.ReadToEnd().Split([char]30)
 $key = $env:GEMINI_API_KEY
 # A key saved after this program's parent started is only in the user's settings.
 if (-not $key) { $key = [Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User') }
 if (-not $key) { exit 4 }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$line = @{ type = 'text'; text = $text }
-if ($style) { $line.annotations = @(@{ type = 'speech_metadata'; style = $style }) }
+$content = foreach ($line in $lines) {
+  $style, $text = $line.Split([char]31)
+  $part = @{ type = 'text'; text = $text }
+  if ($style) { $part.annotations = @(@{ type = 'speech_metadata'; style = $style }) }
+  $part
+}
 $body = @{
-  model = 'gemini-3.8-flash-tts'
-  input = @(@{ type = 'user_input'; content = @($line) })
+  model = $model
+  input = @(@{ type = 'user_input'; content = @($content) })
   response_format = @{ type = 'audio' }
   generation_config = @{ speech_config = @(@{ voice = $voice }) }
 } | ConvertTo-Json -Depth 10 -Compress

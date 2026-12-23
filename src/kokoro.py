@@ -14,11 +14,11 @@ try:
         os.path.join(folder, "model", "voices-v1.0.bin"),
     )
 except Exception as error:
-    sys.exit(f"Kokoro couldn't start: {error}")
+    sys.exit(f"it couldn't start: {error}")
 
 for saved, voice, speed, text in zip(*[iter(fields)] * 4):
     if voice not in kokoro.get_voices():
-        sys.exit(f"Kokoro has no voice named {voice}")
+        sys.exit(f"it has no voice named {voice}")
     language = "en-gb" if voice.startswith("b") else "en-us"
     samples, rate = kokoro.create(text, voice=voice, speed=float(speed), lang=language)
     samples = samples / max(0.01, float(np.abs(samples).max())) * 0.85

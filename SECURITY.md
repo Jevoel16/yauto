@@ -31,7 +31,7 @@ In scope: the code in this repository.
 
 Out of scope:
 
-- Problems that need an attacker to already control the scene files or folders you pass to videogen (it's a local tool, and only `videogen narrate` uses the network, to send narration text to Google)
+- Problems that need an attacker to already control the scene files or folders you pass to videogen (it's a local tool, and only `videogen narrate` uses the network, to send narration text to Google when a key is saved)
 - Bugs in FFmpeg itself, which you install separately
 - Reports from automated scanners with no working proof
 - Social engineering, physical attacks and denial of service

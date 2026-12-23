@@ -1,11 +1,14 @@
 pub mod anim;
 pub mod audio;
+pub mod cast;
 pub mod ffmpeg;
 pub mod footage;
 pub mod image;
+pub mod narrate;
 pub mod render;
 pub mod scene;
 pub mod soft;
+pub mod split;
 pub mod sprite;
 pub mod stage;
 pub mod text;

@@ -38,7 +38,7 @@ Use this when the prompt has characters, a plot or a message to build up, when t
    | # | Time | On screen | Words or voice-over | Sound | Into the next scene |
    |---|---|---|---|---|---|
 
-   The times are when each scene takes over, so an overlapping transition belongs to the scene it leads into. They start at 0, leave no gaps and end on the exact length. Every story beat has a row, and each row becomes one scene with the same name in the TOML. Check that spoken words fit: about 2.5 words a second. The storyboard follows the approved story, so it needs no second approval unless something in the story had to change.
+   The times are when each scene takes over, so an overlapping transition belongs to the scene it leads into. They start at 0, leave no gaps and end on the exact length. Every story beat has a row, and each row becomes one scene with the same name in the TOML. Check that spoken words fit: about 2.5 words a second, or 2 for sad and spooky lines. The storyboard follows the approved story, so it needs no second approval unless something in the story had to change.
 6. **Animate from the storyboard.** Make each character once as a sprite with the poses the story needs (stand, walk, react) and reuse it, so it looks the same in every scene. When checking frames, compare each one with its row.
 
 For later changes, edit `story.md` first, then only the scenes it affects. A changed plot or ending needs a new yes; a changed colour or word doesn't.
@@ -50,7 +50,26 @@ English is the default. When the user asks for Taglish or Tagalog, or for anothe
 - Write it the way young Filipinos really talk, not as a word-for-word translation. Taglish keeps everyday English words (power, block, hero, team) and uses Tagalog for the feeling and the jokes. Names stay the same.
 - Change the narration, captions, speech bubbles and signs together, and show the new narration to the user before rendering.
 - Keep each version in its own files: `<name>-english`, `<name>-taglish`. The scenes, characters and total length stay the same. Speech lengths differ, so time the scenes again.
-- Kokoro and the Windows voices only speak English and mangle Tagalog. Use Gemini or a recording. Gemini lists Filipino as supported; put "natural Taglish, like a young Filipino YouTuber" in the style.
+- Set `language = "taglish"` in `[narrator]`. Gemini reads it, then VoxCPM2.
+
+## Writing for the voices
+
+The words shape the acting as much as the mood does. Write every line so it works in all three services:
+
+- **One feeling per line.** Split a line where the mood turns. "He waited. Nothing." is sad; "Then the lights went out." is spooky, so it's the next line.
+- **Short sentences**, 4 to 12 words, and at most two or three to a line. Long ones come out flat and rushed.
+- **Put the surprise last, after a full stop:** "Tapos pinalo niya 'yung paa. Ng wrench!" The stop makes the pause.
+- **Punctuation is direction:** `!` lifts, `?` rises, `...` slows down and softens. Use one per idea. No ALL CAPS, emoji, brackets or em dashes, because they're read out or break the mood.
+- **Lines of at least 4 words.** Very short ones can repeat or trail off. When a story needs "One punch.", give it its own scene and listen for repeats.
+- **Moods need contrast.** Never use the same mood for more than three lines in a row, start most stories calm or playful, and save `amazed` and `tense` for the peak. If everything is excited, nothing is.
+- **Write numbers and abbreviations as words**, and spell odd names the way they sound.
+- **Taglish:** natural contractions ('yung, 'yan, 'di), everyday English words for things and Tagalog for feelings. Don't switch language more than once or twice in a sentence. Start with "Tapos", "Pero" or "Kaya", as in real storytelling.
+- **Leave room for silence.** Sad and spooky lines are read slowly, about 2 words a second, and a second of quiet after a big line is worth more than another sentence.
+- **Mix for the mood:** thin music under sad and spooky lines, and let it drop out before the biggest moment.
+
+In the storyboard, add the mood to each row's words, such as `(sad) Somebody coughed. Everybody went home.`
+
+These rules are a first version. When the user says a line or a story didn't work, fix it, then add what was learned here.
 
 ## Changing the length
 
@@ -62,12 +81,11 @@ If a length isn't a whole number of frames, videogen names the two nearest ones.
 
 - **Motion and depth:** use `typing` and `count` instead of one item per letter or number, `copies` with `turn` for rings and trails, `path` and `orbit` for curves, and `glow`, `shadow`, a large blurred circle and a slow `camera` push so scenes don't look flat. `examples/effects.toml` shows each one.
 - **Pixel art:** make sprites with the `sprite` skill, then use the `.toml` in a `sprite` item. Use one `pixel` value for the whole scene.
-- **Voice-over:** three services, set in `[narrator]`. After writing the lines, run `videogen narrate <name>.toml` before `check`, then time the scenes from the lengths it prints. Start a line after its scene's transition.
-  - **Kokoro** is the default for English, and needs no `[narrator]` table: free, offline, no limits. The user picked three voices. **Fenrir** is the main narrator, **Michael** the second voice (calm explaining, a contrasting narrator) and **Heart** the warm one (gentle scenes, female characters). Use one voice for a short video. In a story, change voice by chapter or character, not line by line. It can't change its mood, so use `rate` (-2 for sad, 2 for exciting) and the words.
-  - **Gemini** when the user wants real emotion, or Taglish or Tagalog. Write `style` like a note to an actor, and give sad or scary lines their own. Lively voices: Puck, Laomedeia (upbeat), Fenrir (excitable), Sadachbia (lively). The free limit was 10 requests a day and each line is one, so tell the user how many days the lines need before starting. If there is no key, give them the steps in `docs/spec.md` and never ask for the key itself.
-    It must stay free. The key's project is free only while it has no billing account, and the request can't force that. Before the user's first Gemini line, have them confirm that "Billing Tier" says Free at https://aistudio.google.com/projects. Never suggest turning on billing.
-  - **A recording** works too: `file = "line-01.m4a"`. Windows voices are the last resort: flat and English only.
-  For a narrator the user hasn't heard, make a sample of one or two lines first.
+- **Voice-over:** leave `service` out. `videogen narrate <name>.toml` then tries Gemini, Kokoro and VoxCPM2 in that order and uses the first that can read the whole video. Taglish skips Kokoro. This order is the user's choice, so don't change it. Run `narrate` after writing the lines and before `check`, then time the scenes from the lengths `check` prints, because each service reads at its own speed.
+  - Tell the user which service read the video. If it wasn't Gemini, say that running `narrate` again after its limit resets would upgrade it, and that the scenes then need new times.
+  - Give every line a `mood`, and `name = "second"` or `"warm"` for a second storyteller or a gentle part. Change voice by chapter or character, not line by line.
+  - Gemini must stay free. Never suggest turning on billing. If there is no key, give the steps in `docs/spec.md` and never ask for the key itself. Never use Gemini's audio to train or guide another voice: Google's terms don't allow copying its service.
+  - A recording works too: `file = "line-01.m4a"`.
 - **Music:** only a file the user gives you, or one whose licence allows it. Never download copyrighted music.
 - **Realistic footage:** use clips already on disk with `[scenes.clip]`. videogen doesn't make AI footage. If the user wants some, `docs/footage-services.md` compares services. Never sign up, pay or ask for a key.
 

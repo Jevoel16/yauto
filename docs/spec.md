@@ -101,53 +101,74 @@ The file is trimmed or looped to the exact length of the video. A loop starts ag
 duration = 5
 
 [scenes.voice]
-text = "Text to read aloud."
-name = "Michael"    # default Fenrir
-rate = 0            # -10 (slow) to 10 (fast)
+text = "Somebody coughed. Everybody went home."
+mood = "sad"
+name = "second"     # who reads it, default "main"
 start = 0.5         # scene seconds, default 0
 volume = 1
 ```
 
-`videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
-
-An optional `[narrator]` table picks who reads:
-
-| `service` | Sounds | Languages | Needs |
-|---|---|---|---|
-| `kokoro` (default) | Human, one steady mood | English | `scripts/setup-kokoro.ps1` once, about 500 MB |
-| `gemini` | Human, with a mood you describe | Many, Filipino included | A Google key and internet |
-| `windows` | Flat | English | Nothing |
-
-```toml
-[narrator]
-service = "gemini"
-name = "Puck"       # used by every line that has no name of its own
-style = "excited storyteller for a superhero cartoon, fast and playful"   # Gemini only
-```
-
-**Making the lines.** Kokoro and Gemini lines are made once, before rendering:
+Then make the lines once, before rendering:
 
 ```bash
 videogen narrate scene.toml
 ```
 
-They are saved in a `voices` folder next to the scene file, so `check` and `render` work offline. Changing a line's words, voice, speed or style makes a new one and leaves the rest alone.
+They are saved in a `voices` folder next to the scene file, so `check` and `render` work offline. Changing a line's words, mood or voice makes a new one and leaves the rest alone.
 
-**Kokoro** runs on your PC and has no limits. Its house voices are `Fenrir`, `Michael` and `Heart`. Any other English one works by its full name, such as `af_bella` or `bm_george`. To install it somewhere other than `%USERPROFILE%\.videogen\kokoro`, run the script with `-Folder` and set `VIDEOGEN_KOKORO` to that folder.
+`videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
 
-**Gemini** works out the language from the text. A line can have its own `style`, and `rate` isn't used. Create a key at https://aistudio.google.com/apikey and save it as the Windows user variable `GEMINI_API_KEY`, never in a scene file. `narrate` sends each line's text and style to Google.
+**Moods:** `calm`, `excited`, `playful`, `warm`, `sad`, `spooky`, `tense`, `amazed`, `quiet`. A mood sets the delivery, the pace and the loudness: a sad line stays softer than an excited one in the finished video. Gemini and VoxCPM2 act the mood. Kokoro only changes its speed.
 
-Google decides whether a key is free: it is while its project has no billing account linked, which the "Billing Tier" column at https://aistudio.google.com/projects shows. A free project that reaches its limit gets an error, not a bill. On 2026-12-23 the free limit was 3 requests a minute and 10 a day, and each line is one request. `narrate` waits for the per-minute limit. At the daily limit it stops, keeps the finished lines and continues on the next run. On the free tier, the text can be used to improve Google's products.
+**Voices:** `main`, `second` and `warm`. Each service has its own person for each.
 
-**Windows** voices speak while checking and rendering, so they need no `narrate`. `name` is part of a name from `videogen voices`.
+| | `main` | `second` | `warm` |
+|---|---|---|---|
+| Gemini | Puck | Fenrir | Aoede |
+| Kokoro | Fenrir | Michael | Heart |
+| VoxCPM2 | young man | deeper man | young woman |
 
-**Your own recording** goes in `file`, instead of `name` and `rate`. You can keep `text` next to it as the script.
+### Who reads
+
+An optional `[narrator]` table applies to the whole video:
+
+```toml
+[narrator]
+language = "taglish"   # or "english", the default
+service = "auto"       # the default, see below
+style = "storyteller for a superhero cartoon"   # added to every mood
+```
+
+With `auto`, `narrate` tries the services in this order and stops at the first one that can read **every** line, so a video never changes narrator halfway:
+
+| | English | Taglish | Needs |
+|---|---|---|---|
+| 1 | Gemini | Gemini | A free Google key and internet |
+| 2 | Kokoro | | `scripts/setup-kokoro.ps1`, about 500 MB |
+| 3 | VoxCPM2 | VoxCPM2 | `scripts/setup-voxcpm2.ps1`, about 3.6 GB, and a graphics card with 5 GB free |
+
+Lines that Gemini finished before running out are kept. Run `narrate` again after its limit resets and it makes only the rest.
+
+Set `service` to `gemini`, `kokoro`, `voxcpm2` or `windows` to use only that one. Then `name` can also be one of its own voices: any Gemini voice, an English Kokoro voice such as `Michael` or `af_bella`, or a VoxCPM2 guide.
+
+**Gemini.** Create a key at https://aistudio.google.com/apikey and save it as the Windows user variable `GEMINI_API_KEY`, never in a scene file. `narrate` sends the text and moods to Google. Up to 10 lines share one request. videogen cuts the recording at its pauses, checks English lines with Windows' offline speech recogniser, and asks again for any line it can't cut out safely. On 2026-12-23 the free limit was 3 requests a minute and 10 a day for each of two models, and `narrate` uses the second model when the first runs out.
+
+Google decides whether a key is free: it is while its project has no billing account linked, which the "Billing Tier" column at https://aistudio.google.com/projects shows. A free project that reaches its limit gets an error, not a bill. On the free tier, the text can be used to improve Google's products.
+
+**Kokoro** runs on the processor, offline and without limits. `rate` (-10 to 10) fine-tunes its speed.
+
+**VoxCPM2** runs on the graphics card, offline and without limits, and speaks 30 languages, Tagalog included. It copies a guide clip in `%USERPROFILE%\.videogen\voxcpm2\voices`, and makes three takes of each line to keep the one that fits the mood best. To use your own voice, save 15 to 30 seconds of calm speech there as `me.wav` and set `service = "voxcpm2"` and `name = "me"`. Only use a voice whose owner agreed.
+
+**Windows** voices need no setup and no `narrate`, but sound flat and have no moods. `name` is part of a name from `videogen voices`.
+
+`VIDEOGEN_KOKORO` and `VIDEOGEN_VOXCPM2` point to those folders if they're installed somewhere else.
+
+**Your own recording** goes in `file`, instead of `name` and `mood`:
 
 ```toml
 [scenes.voice]
 text = "Text I read aloud."
 file = "recordings/line-01.m4a"
-start = 0.5
 ```
 
 ## Footage

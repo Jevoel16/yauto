@@ -5,7 +5,7 @@ use videogen::ffmpeg::{self, Encoder, Tools};
 use videogen::render::{Renderer, check_assets};
 use videogen::scene::{self, Video};
 use videogen::timeline::{Span, show_seconds};
-use videogen::{audio, image, values, voice};
+use videogen::{audio, image, narrate, values, voice};
 
 const USAGE: &str = "\
 Usage:
@@ -86,7 +86,7 @@ fn run(args: Args) -> Result<(), String> {
     let video = scene::load(&args.spec, args.duration)?;
     match args.command.as_str() {
         "check" => check(&video),
-        "narrate" => voice::narrate(&video),
+        "narrate" => narrate::narrate(&video),
         "frame" => frame(&video, &output(&args, "png")?, args.at),
         _ => render(&video, &output(&args, "mp4")?),
     }

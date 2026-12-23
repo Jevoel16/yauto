@@ -63,15 +63,19 @@
 - Trade-off: making the clip is a manual step until one service is chosen. See [footage-services.md](footage-services.md).
 
 ## Voice lines are made before rendering
-- Problem: Windows voices sound flat. Natural ones come from an online service or a large local model, and a render shouldn't wait for either.
-- Choice: `videogen narrate` makes the lines and saves them under a name built from the voice, settings and words. Checking and rendering only read files.
+- Problem: natural voices come from an online service or a large local model, and a render shouldn't wait for either.
+- Choice: `videogen narrate` makes the lines and saves them under a name built from the voice, mood and words. Checking and rendering only read files.
 - Trade-off: one more step after changing the words.
 
-## Kokoro is the default narrator
-- Problem: the default voice should sound human, cost nothing and have no daily limit.
-- Options: Windows voices, Gemini's free tier (10 requests a day), or an open model on the PC.
-- Choice: Kokoro (Apache 2.0). It reads about four times faster than real time without a graphics card. A setup script installs it in its own Python environment, checks the files against known hashes, and videogen starts it with a fixed script and the text on stdin.
-- Trade-off: a 500 MB install, English only and one mood. Gemini covers emotion and Filipino.
+## Three voice services in a fixed order
+- Problem: Gemini acts best but has a daily limit. Kokoro is unlimited but English only with one mood. VoxCPM2 is unlimited and speaks Tagalog, but it's slower and needs a graphics card.
+- Choice: try Gemini, then Kokoro, then VoxCPM2, and let one service read the whole video. Scene files name a role and a mood, and `cast.rs` translates both for each service.
+- Trade-off: lines Gemini made before running out wait unused until its limit resets.
+
+## Many lines share one Gemini request
+- Problem: the free tier allows 10 requests a day, and a 5-minute story has about 60 lines.
+- Choice: send up to 10 lines at once and cut the recording. `split.rs` picks the pauses that together fit the length and mood of every line, and sentences found by Windows' speech recogniser overrule it. Doubtful lines get a request of their own.
+- Trade-off: the recogniser only knows English, so other languages rely on pauses and pace alone.
 
 ## videogen reads sprite specs itself
 - Problem: sprites are made with spritegen, as TOML.
