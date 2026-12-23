@@ -19,7 +19,7 @@ async function setup(files: Record<string, string>): Promise<Config> {
   await Promise.all(
     Object.entries(files).map(([name, body]) => writeFile(join(queueDir, name), body)),
   );
-  return { clientId: 'id', clientSecret: 's', port: 5317, queueDir, tokenPath };
+  return { clientId: 'id', clientSecret: 's', port: 5317, queueDir, tokenPath, whisperModel: '' };
 }
 
 // Stands in for the two calls of a resumable upload and the thumbnail call.

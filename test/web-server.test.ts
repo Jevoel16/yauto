@@ -68,7 +68,14 @@ async function start(files: Record<string, string> = {}) {
   );
   await mkdir(queueDir);
   for (const [name, body] of Object.entries(files)) await writeFile(join(queueDir, name), body);
-  const config: Config = { clientId: 'id', clientSecret: 's', port: 0, queueDir, tokenPath };
+  const config: Config = {
+    clientId: 'id',
+    clientSecret: 's',
+    port: 0,
+    queueDir,
+    tokenPath,
+    whisperModel: '',
+  };
 
   // Keep a handle on the real fetch: the YouTube stub must not catch the test's own requests.
   const realFetch = globalThis.fetch;

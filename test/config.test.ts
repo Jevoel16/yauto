@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
 import { AppError } from '../src/errors.ts';
@@ -13,6 +14,7 @@ test('uses defaults for everything but the client keys', () => {
       port: 5317,
       queueDir: 'queue',
       tokenPath: join('appdata', 'yauto', 'youtube.json'),
+      whisperModel: join(homedir(), '.yauto', 'whisper.bin'),
     },
   );
 });

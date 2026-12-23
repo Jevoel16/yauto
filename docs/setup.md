@@ -10,6 +10,7 @@ The app talks to YouTube through your own Google Cloud project. This takes about
    - `https://www.googleapis.com/auth/youtube.upload`
    - `https://www.googleapis.com/auth/youtube.readonly`
    - `https://www.googleapis.com/auth/yt-analytics.readonly`
+   - `https://www.googleapis.com/auth/youtube.force-ssl` (for subtitles)
 6. Under **Clients**, create an OAuth client of type **Desktop app**. Copy the client ID and secret into `.env` (see `.env.example`).
 7. Run `npm run dev -- auth` and sign in with the account that owns the channel.
 

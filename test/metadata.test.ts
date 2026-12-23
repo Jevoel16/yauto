@@ -16,6 +16,7 @@ test('fills in defaults for a minimal file', () => {
       privacy: 'public',
       madeForKids: false,
       facebook: true,
+      language: 'en',
     },
   });
 });

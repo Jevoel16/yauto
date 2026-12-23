@@ -10,6 +10,8 @@ export type Config = {
   port: number;
   queueDir: string;
   tokenPath: string;
+  // The speech model for the subtitles command.
+  whisperModel: string;
   // Only set when both Facebook keys are.
   facebook?: FacebookKeys;
 };
@@ -50,6 +52,7 @@ export function loadConfig(env: Env = process.env): Config {
     port,
     queueDir: env.QUEUE_DIR || 'queue',
     tokenPath: env.TOKEN_PATH || defaultTokenPath(env),
+    whisperModel: env.WHISPER_MODEL || join(homedir(), '.yauto', 'whisper.bin'),
     ...(facebook && { facebook }),
   };
 }

@@ -1,3 +1,5 @@
+import { LANGUAGES, type Language } from './subtitles.ts';
+
 export const PRIVACY_VALUES = ['public', 'unlisted', 'private'] as const;
 export type Privacy = (typeof PRIVACY_VALUES)[number];
 
@@ -12,6 +14,8 @@ export type VideoMetadata = {
   madeForKids: boolean;
   // False keeps the video off the Facebook Page.
   facebook: boolean;
+  // What is spoken, for the subtitles.
+  language: Language;
 };
 
 export type MetadataResult = { ok: true; value: VideoMetadata } | { ok: false; errors: string[] };
@@ -29,6 +33,7 @@ const KNOWN_KEYS = [
   'thumbnail',
   'madeForKids',
   'facebook',
+  'language',
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,6 +121,11 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
   const facebook = raw.facebook ?? true;
   if (typeof facebook !== 'boolean') errors.push('facebook must be true or false.');
 
+  const language = raw.language ?? 'en';
+  if (!LANGUAGES.includes(language as Language)) {
+    errors.push(`language must be one of ${LANGUAGES.join(', ')}.`);
+  }
+
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -127,6 +137,7 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
       privacy: privacy as Privacy,
       madeForKids: madeForKids as boolean,
       facebook: facebook as boolean,
+      language: language as Language,
       ...(publishAt !== undefined && { publishAt: new Date(publishAt as string).toISOString() }),
       ...(thumbnail !== undefined && { thumbnail: thumbnail as string }),
     },

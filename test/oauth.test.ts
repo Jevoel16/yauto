@@ -54,6 +54,7 @@ async function signIn(tokenReply: () => Promise<Response>) {
     port,
     queueDir: dir,
     tokenPath: join(dir, 'token.json'),
+    whisperModel: '',
   };
   const realFetch = globalThis.fetch;
   mock.method(globalThis, 'fetch', tokenReply);
@@ -104,7 +105,14 @@ async function expiredToken() {
   await writeFile(tokenPath, JSON.stringify({ accessToken: 'a', refreshToken: 'r', expiresAt: 0 }));
   return {
     dir,
-    config: { clientId: 'id', clientSecret: 's', port: 5317, queueDir: dir, tokenPath },
+    config: {
+      clientId: 'id',
+      clientSecret: 's',
+      port: 5317,
+      queueDir: dir,
+      tokenPath,
+      whisperModel: '',
+    },
   };
 }
 

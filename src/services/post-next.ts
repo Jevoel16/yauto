@@ -2,7 +2,14 @@ import type { Config } from '../config.ts';
 import { AppError, RetryableError, TryLaterError } from '../errors.ts';
 import { loadLogin, requireKeys, type FacebookLogin } from '../facebook/auth.ts';
 import { postKind, readInfo, type VideoInfo } from '../facebook/format.ts';
-import { checkPost, publishReel, publishVideo, sendReel, sendVideo } from '../facebook/publish.ts';
+import {
+  addFacebookSubtitles,
+  checkPost,
+  publishReel,
+  publishVideo,
+  sendReel,
+  sendVideo,
+} from '../facebook/publish.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import {
   MAX_POST_ATTEMPTS,
@@ -13,6 +20,7 @@ import {
 } from '../queue/post-machine.ts';
 import { loadPosts, planPost, postOf, savePosts, type Posts } from '../queue/posts.ts';
 import { listItems, readMetadata, type QueueItem } from '../queue/queue.ts';
+import { readSubtitles } from '../queue/subtitles.ts';
 
 type Log = (line: string) => void;
 type Apply = (item: QueueItem, event: PostEvent) => Promise<void>;
@@ -100,6 +108,7 @@ async function settle(
   try {
     const check = state.videoId ? await checkPost(login, state.videoId) : null;
     if (check?.status === 'published') {
+      await sendSubtitles(login, item, state.videoId!, log);
       await apply(item, { type: 'CONFIRMED' });
       log(`${item.name} is live on Facebook.`);
     } else if (state.status === 'unsure') {
@@ -112,6 +121,24 @@ async function settle(
     } else log(`Facebook is still processing ${item.name}.`);
   } catch (error) {
     log(`Warning: couldn't check ${item.name}: ${messageOf(error)}`);
+  }
+}
+
+// Tried once: the post is live either way, so a problem here never holds it back.
+async function sendSubtitles(
+  login: FacebookLogin,
+  item: QueueItem,
+  videoId: string,
+  log: Log,
+): Promise<void> {
+  try {
+    const srt = await readSubtitles(item.videoPath);
+    if (srt === null || item.metaPath === null) return;
+    const { language } = await readMetadata(item.metaPath, new Date(0));
+    await addFacebookSubtitles(login, videoId, srt, language);
+    log(`Added the subtitles to ${item.name} on Facebook.`);
+  } catch (error) {
+    log(`Warning: ${messageOf(error)} Add the subtitles on the Page by hand.`);
   }
 }
 

@@ -1,12 +1,15 @@
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { ItemEvent, ItemState } from '../queue/item-machine.ts';
 import {
   deleteFile,
+  readMetadata,
   readThumbnailName,
   stateOf,
   type QueueItem,
   type QueueState,
 } from '../queue/queue.ts';
+import { readSubtitles, subtitlePath } from '../queue/subtitles.ts';
+import { addYouTubeSubtitles } from '../youtube/captions.ts';
 import { getProcessing } from '../youtube/status.ts';
 
 type Uploaded = Extract<ItemState, { status: 'uploaded' }>;
@@ -64,13 +67,36 @@ async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Upload
         return;
       }
       const thumbnail = await unusedThumbnail(ctx, item, current);
+      const subtitles = await finishedSubtitles(ctx, item, current);
       // The video goes last: while it's here, the next run tries again if one of these fails.
       if (thumbnail) await deleteFile(thumbnail);
+      if (subtitles) await deleteFile(subtitles);
       if (item.metaPath) await deleteFile(item.metaPath);
       await deleteFile(item.videoPath);
       await apply(item, { type: 'FILES_DELETED' });
       log(`Deleted the local files for ${item.name}.`);
     }
+  }
+}
+
+// The subtitle file to delete, or null when there is none or YouTube still doesn't have it.
+async function finishedSubtitles(
+  { apply, getToken, log }: CleanUpContext,
+  item: QueueItem,
+  current: Uploaded,
+): Promise<string | null> {
+  const path = subtitlePath(item.videoPath);
+  if (current.subtitlesSet) return path;
+  try {
+    const srt = await readSubtitles(item.videoPath);
+    if (srt === null || item.metaPath === null) return null;
+    const { language } = await readMetadata(item.metaPath, new Date(0));
+    await addYouTubeSubtitles(await getToken(), current.videoId, srt, language);
+    await apply(item, { type: 'SUBTITLES_SET' });
+    return path;
+  } catch (error) {
+    log(`Kept ${basename(path)}: ${(error as Error).message} Add it in YouTube Studio.`);
+    return null;
   }
 }
 

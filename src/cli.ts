@@ -6,6 +6,7 @@ import { postNext, retryPost } from './services/post-next.ts';
 import { uploadNext } from './services/upload-next.ts';
 import { retryItem, showProgress, showQueue } from './services/report.ts';
 import { cutShort } from './services/cut-short.ts';
+import { makeSubtitles } from './services/make-subtitles.ts';
 import { startDashboard } from './web/server.ts';
 
 const HELP = `Yauto
@@ -21,6 +22,7 @@ Commands:
   facebook-auth              Connect your Facebook Page (once)
   facebook                   Post the next video to your Facebook Page
   facebook-retry <video>     Let a video that failed on Facebook be sent again
+  subtitles [video]          Write subtitles from the speech in queued videos
   status                     Show progress toward monetization
   shorts <video> <start> <end>
                              Cut a vertical Short (e.g. shorts ep1.mp4 1:20 2:05)`;
@@ -52,6 +54,8 @@ async function main(args: string[]): Promise<void> {
     case 'facebook-retry':
       if (!rest[0]) throw new AppError('Usage: facebook-retry <video file name>');
       return retryPost(config, rest[0], log);
+    case 'subtitles':
+      return makeSubtitles(config, rest[0], log);
     case 'dashboard':
       return startDashboard(config, log);
     case 'status':

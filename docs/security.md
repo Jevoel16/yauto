@@ -17,13 +17,14 @@ This is a local CLI with no user accounts. The only server is the dashboard, whi
 | 25. Limits                    | The retry request body is capped at 10 KB.                                                                                                                                                                                                                       |
 | 26. Server-side URL fetch     | The app only calls fixed Google and Facebook URLs, plus the upload URLs they return. The Facebook one must be on `rupload.facebook.com`.                                                                                                                         |
 | 27. Secret scanning           | gitleaks runs in CI.                                                                                                                                                                                                                                             |
-| 28. Minimum data              | Read-only scopes except `youtube.upload`. No personal data is stored besides the OAuth token.                                                                                                                                                                    |
+| 28. Minimum data              | Read-only scopes except `youtube.upload` and `youtube.force-ssl`. No personal data is stored besides the OAuth token.                                                                                                                                            |
 
 Extra items for this app:
 
 - The Facebook tokens are saved as `facebook.json` in the same folder as the YouTube token. The token is pasted at a hidden prompt, so it never lands in the terminal history. It is sent in a header, never in a URL, except in the one exchange call where Meta documents it that way.
 - The OAuth token is saved in `%LOCALAPPDATA%\yauto` by default, outside the project. Only your Windows account, administrators and the system can open that folder. The file also gets mode `600`, but Windows ignores it, so a custom `TOKEN_PATH` is only as private as the folder it points to.
 - Sign-in uses PKCE and a random `state`, and the callback server listens on `127.0.0.1` only, for 5 minutes at most. A callback without that `state` is ignored.
+- `youtube.force-ssl` can also edit and delete videos and comments. YouTube has no narrower scope for adding subtitles. The app only uses it for that, but anyone who gets the token file could do more with it than before.
 - The dashboard refuses any `Host` other than `127.0.0.1:<PORT>` or `localhost:<PORT>`, which blocks DNS rebinding.
 - The dashboard serves a fixed list of files from `public/`, so a request path can't read anything else.
 

@@ -13,6 +13,8 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/youtube.upload',
   'https://www.googleapis.com/auth/youtube.readonly',
   'https://www.googleapis.com/auth/yt-analytics.readonly',
+  // The narrowest scope YouTube accepts for adding subtitles.
+  'https://www.googleapis.com/auth/youtube.force-ssl',
 ];
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 

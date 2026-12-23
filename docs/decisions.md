@@ -60,6 +60,12 @@
 - Choice: pasting. It's done rarely, and it saves setting up a login redirect that Meta accepts from a local program.
 - Trade-off: one more manual step, repeated about every 60 days for videos that are too long for a reel.
 
+## Subtitles come from FFmpeg's Whisper filter
+
+- Options: a cloud speech service, a Python or npm Whisper package, or the `whisper` filter in FFmpeg 8 and newer.
+- Choice: the filter. videogen already needs this FFmpeg, so it takes one model file and no new package, and the audio stays on the PC.
+- Trade-off: `ffmpeg-static` is too old for it, so `subtitles` uses the FFmpeg on the PATH. It's its own command, so I can read the text before it goes out.
+
 ## The video maker lives in this repo
 
 - Problem: I make videos with videogen and upload them with yauto, but switching between two projects for one video is slow.

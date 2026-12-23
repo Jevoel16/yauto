@@ -35,7 +35,15 @@ async function connect(granted: string[], pageId?: string) {
   const dir = await mkdtemp(join(tmpdir(), 'yt-fbauth-'));
   const facebook = { appId: '1', appSecret: 'hush', ...(pageId && { pageId }) };
   const tokenPath = join(dir, 'youtube.json');
-  const config = { clientId: '', clientSecret: '', port: 1, queueDir: dir, tokenPath, facebook };
+  const config = {
+    clientId: '',
+    clientSecret: '',
+    port: 1,
+    queueDir: dir,
+    tokenPath,
+    whisperModel: '',
+    facebook,
+  };
   mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
     const url = String(input);
     if (url.includes('oauth/access_token')) {

@@ -29,7 +29,15 @@ async function setup(meta: Record<string, unknown> = {}, connected = true): Prom
     JSON.stringify({ accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 }),
   );
   const facebook = { appId: '42', appSecret: 's' };
-  const config = { clientId: 'i', clientSecret: 's', port: 5317, queueDir, tokenPath, facebook };
+  const config = {
+    clientId: 'i',
+    clientSecret: 's',
+    port: 5317,
+    queueDir,
+    tokenPath,
+    whisperModel: '',
+    facebook,
+  };
   const login = { pageId: '7', pageName: 'P', pageToken: 'page', userToken: 'user' };
   if (connected) {
     await writeFile(loginPath(config), JSON.stringify({ ...login, userExpiresAt: null }));
@@ -40,7 +48,12 @@ async function setup(meta: Record<string, unknown> = {}, connected = true): Prom
 type Call = { url: string; auth: string | undefined; body: unknown };
 
 function fakeFacebook(
-  options: { publish?: () => Response; status?: unknown; start?: Response } = {},
+  options: {
+    publish?: () => Response;
+    status?: unknown;
+    captions?: boolean;
+    start?: Response;
+  } = {},
 ) {
   const calls: Call[] = [];
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -49,6 +62,7 @@ function fakeFacebook(
     const headers = init?.headers as Record<string, string> | undefined;
     calls.push({ url, auth: headers?.Authorization, body });
     if (url.includes('fields=status')) return Response.json({ status: options.status });
+    if (url.endsWith('/captions')) return Response.json({ success: options.captions ?? true });
     if (url.includes('googleapis.com')) {
       return Response.json({ items: [{ status: { uploadStatus: 'processed' } }] });
     }
@@ -221,4 +235,24 @@ test('clean-up ignores Facebook when it is not connected or not wanted', async (
   assert.equal(await neededByFacebook(offline, item(offline)), null);
   const unwanted = await setup({ facebook: false });
   assert.equal(await neededByFacebook(unwanted, item(unwanted)), null);
+});
+
+test('subtitles are added once the post is live, and a refusal does not hold it back', async () => {
+  const srt = '1\n00:00:00,000 --> 00:00:02,000\nHello\n';
+  for (const ok of [true, false]) {
+    const config = await setup({ language: 'fil' });
+    await writeFile(join(config.queueDir, 'a.srt'), srt);
+    const calls = fakeFacebook({ status: live, captions: ok });
+    await postNext(config, quiet, read(REEL));
+    assert.ok(!calls.some((call) => call.url.endsWith('/captions')));
+    await postNext(config, quiet, read(REEL));
+    const sent = calls.filter((call) => call.url.endsWith('/v1/captions'));
+    assert.equal(sent.length, 1);
+    assert.equal(
+      ((sent[0]!.body as FormData).get('captions_file') as File).name,
+      'subtitles.tl_PH.srt',
+    );
+    assert.equal((await postOfA(config)).status, 'posted');
+    mock.restoreAll();
+  }
 });

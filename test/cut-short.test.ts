@@ -9,7 +9,14 @@ import { runFfmpeg } from '../src/shorts/cut.ts';
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'yt-cut-'));
   const queueDir = join(dir, 'queue');
-  const config = { clientId: 'id', clientSecret: 's', port: 5317, queueDir, tokenPath: '' };
+  const config = {
+    clientId: 'id',
+    clientSecret: 's',
+    port: 5317,
+    queueDir,
+    tokenPath: '',
+    whisperModel: '',
+  };
   return { config, queueDir, source: join(dir, 'ep1.mp4') };
 }
 

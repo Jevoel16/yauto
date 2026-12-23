@@ -19,6 +19,8 @@ import {
 } from '../queue/queue.ts';
 import { cleanUp } from './clean-up.ts';
 import { neededByFacebook } from './post-next.ts';
+import { readSubtitles } from '../queue/subtitles.ts';
+import { addYouTubeSubtitles } from '../youtube/captions.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
 
 type Log = (line: string) => void;
@@ -102,6 +104,19 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
       // The video is already live, so a thumbnail problem must not trigger a re-upload.
       log(`Warning: ${(error as Error).message} Set it in YouTube Studio instead.`);
     }
+  }
+
+  try {
+    const srt = await readSubtitles(item.videoPath);
+    if (srt !== null) {
+      const { language } = await readMetadata(item.metaPath, new Date(0));
+      await addYouTubeSubtitles(await getToken(), videoId, srt, language);
+      await apply(item, { type: 'SUBTITLES_SET' });
+      log('Added the subtitles.');
+    }
+  } catch (error) {
+    // The video is already live, and the clean-up tries once more.
+    log(`Warning: ${(error as Error).message}`);
   }
 
   log(`${item.name} stays here until YouTube finishes processing it. A later run deletes it.`);

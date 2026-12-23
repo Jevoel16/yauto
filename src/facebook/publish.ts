@@ -1,6 +1,7 @@
 import { openAsBlob } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { AppError, RetryableError, TryLaterError } from '../errors.ts';
+import type { Language } from '../queue/subtitles.ts';
 import type { FacebookLogin } from './auth.ts';
 import { GRAPH_URL, GRAPH_VERSION, graph } from './graph.ts';
 
@@ -106,6 +107,29 @@ export async function publishVideo(
   // It may be live already, so this counts as no answer rather than a failure.
   if (!id) throw new RetryableError('Facebook returned no video id.');
   return id;
+}
+
+// Facebook calls Filipino "tl_PH".
+const LOCALES: Record<Language, string> = { en: 'en_US', fil: 'tl_PH' };
+
+export async function addFacebookSubtitles(
+  login: FacebookLogin,
+  videoId: string,
+  srt: string,
+  language: Language,
+): Promise<void> {
+  const locale = LOCALES[language];
+  const form = new FormData();
+  form.set('default_locale', locale);
+  // Facebook reads the language from the file name.
+  form.set('captions_file', new Blob([srt]), `subtitles.${locale}.srt`);
+  const answer = await graph<{ success?: boolean }>(
+    'Adding the subtitles',
+    `${GRAPH_URL}/${encodeURIComponent(videoId)}/captions`,
+    login.pageToken,
+    { method: 'POST', body: form },
+  );
+  if (answer.success === false) throw new AppError('Facebook refused the subtitles.');
 }
 
 type Phase = { status?: string; publish_status?: string; error?: { message?: string } };
