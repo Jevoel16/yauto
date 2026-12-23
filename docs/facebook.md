@@ -40,7 +40,7 @@ Each run checks on earlier posts, then posts the next video in file name order.
 
 ## Make the posts public
 
-While the app is in **Development** mode, only people with a role on the app see what it posts. Switch it to **Live** in the app dashboard once a test post looks right. Meta asks for details such as an icon, a category and a privacy policy link.
+While the app is in **Development** mode, only people with a role on the app see what it posts. Switch it to **Live** in the app dashboard once a test post looks right. Meta asks for details such as an icon, a category and links to a privacy policy and terms. [facebook-app.md](facebook-app.md) covers both, once it is on GitHub.
 
 ## When the sign-in ends
 
