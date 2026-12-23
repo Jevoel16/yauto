@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,6 +1,8 @@
 // PreToolUse hook for the overnight agents: they make videos, they don't queue or publish them.
 import { pathToFileURL } from 'node:url';
 
+const AGENTS = ['story-writer', 'video-animator', 'video-checker'];
+
 const RULES: [RegExp, string][] = [
   [/(^|[\s"'`=/\\])queue([/\\\s"'`]|$)/i, 'the upload queue'],
   [/\bcli\.(ts|js)\b|\bnpm(\.cmd)?\s+(run|start)\b/i, "yauto's own commands"],
@@ -17,7 +19,9 @@ export function blockedReason(input: { command?: string; file_path?: string } = 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   let text = '';
   for await (const chunk of process.stdin) text += chunk;
-  const reason = blockedReason(JSON.parse(text).tool_input);
+  // The hook runs for every session in this project. The user's own session has no agent_type.
+  const { agent_type: agent, tool_input: input } = JSON.parse(text);
+  const reason = AGENTS.includes(agent) ? blockedReason(input) : null;
   if (reason) {
     console.error(reason);
     process.exitCode = 2;

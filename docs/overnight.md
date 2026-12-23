@@ -62,6 +62,7 @@ Git ignores `.claude/`, so the originals are in `docs/overnight/`. Copy them aft
 New-Item -ItemType Directory -Force .claude\agents, .claude\skills\overnight
 Copy-Item docs\overnight\story-writer.md, docs\overnight\video-animator.md, docs\overnight\video-checker.md .claude\agents
 Copy-Item docs\overnight\skill.md .claude\skills\overnight\SKILL.md
+Copy-Item docs\overnight\settings.json .claude\settings.json
 ```
 
-The path to `guard.ts` in the agent files is the one on my PC. Change it if the project is somewhere else.
+The last file turns on the guard for the three agents. The path to `guard.ts` in it is the one on my PC. Change it if the project is somewhere else.
