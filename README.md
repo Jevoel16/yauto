@@ -24,6 +24,7 @@ I make short animated stories for my channel. I built this so I can make a week 
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
 - Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
+- Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
 - Deletes the local video on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
@@ -83,6 +84,7 @@ Set the variables in `.env`, using `.env.example` as the template.
 | `PORT`             | no       | `5317`                              | Local port for sign-in and the dashboard |
 | `QUEUE_DIR`        | no       | `queue`                             | Folder with the videos to upload         |
 | `TOKEN_PATH`       | no       | `%LOCALAPPDATA%\yauto\youtube.json` | Where the sign-in token is saved         |
+| `WHISPER_MODEL`    | no       | `~\.yauto\whisper.bin`              | Speech model for the subtitles           |
 | `FB_APP_ID`        | no       |                                     | Meta app ID, only for Facebook           |
 | `FB_APP_SECRET`    | no       |                                     | Meta app secret, only for Facebook       |
 | `FB_PAGE_ID`       | no       |                                     | Which Page to use, if you manage several |
@@ -117,6 +119,7 @@ Then:
 ```powershell
 npm run dev -- dashboard
 npm run dev -- upload
+npm run dev -- subtitles
 npm run dev -- facebook
 npm run dev -- queue
 npm run dev -- status
@@ -125,7 +128,7 @@ npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
 
 `dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
 
-Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`), `facebook` (default `true`; `false` keeps the video off the Facebook Page). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
+Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`), `facebook` (default `true`; `false` keeps the video off the Facebook Page), `language` (`en` or `fil`, default `en`, used for the subtitles). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
 
 <details>
 <summary>Scripts</summary>
