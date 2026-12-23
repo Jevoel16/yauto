@@ -14,6 +14,7 @@ description: Make a video of an exact length from a prompt with the local videog
    - shape: `landscape` for YouTube or a presentation, `vertical` for Shorts, Reels or TikTok, `square` for a feed post
    - scene types: animated text and shapes, pixel art, local footage, or a mix
    - sound: silent, an audio file of theirs, a Windows voice-over, or voice over music
+   Language isn't a question: use English unless the user says Taglish or Tagalog (see "Language" below).
    "Make a 20-second vertical intro for Hati, no sound" settles everything, so don't ask.
 2. **Pick the folder.** Use the project's own video or media folder if it has one. Otherwise use `C:\Users\Admin\Desktop\Coding Subjects\Projects\videogen\out\<name>\`, which git ignores.
 3. **Gather the facts.** For a video about a project, read its README and colours first, so the words and palette are real. Never invent features or numbers.
@@ -41,6 +42,15 @@ Use this when the prompt has characters, a plot or a message to build up, when t
 6. **Animate from the storyboard.** Make each character once as a sprite with the poses the story needs (stand, walk, react) and reuse it, so it looks the same in every scene. When checking frames, compare each one with its row.
 
 For later changes, edit `story.md` first, then only the scenes it affects. A changed plot or ending needs a new yes; a changed colour or word doesn't.
+
+## Language
+
+English is the default. When the user asks for Taglish or Tagalog, or for another version of a finished video:
+
+- Write it the way young Filipinos really talk, not as a word-for-word translation. Taglish keeps everyday English words (power, block, hero, team) and uses Tagalog for the feeling and the jokes. Names stay the same.
+- Change the narration, captions, speech bubbles and signs together, and show the new narration to the user before rendering.
+- Keep each version in its own files: `<name>-english`, `<name>-taglish`. The scenes, characters and total length stay the same. Speech lengths differ, so time the scenes again.
+- The Windows voices only speak English and mangle Tagalog. Say so, and use a recording or a voice that supports Filipino instead.
 
 ## Changing the length
 
