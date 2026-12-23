@@ -61,7 +61,9 @@ export function describeItem(entry: QueueEntry): string {
     case 'queued':
       return entry.hasMetadata ? 'waiting' : 'needs a .json metadata file';
     case 'uploading':
-      return 'uploading now, or interrupted and retried on the next run';
+      return s.attempts < MAX_ATTEMPTS
+        ? 'uploading now, or interrupted and retried on the next run'
+        : `uploading now, or interrupted on its last try. To try again, run: retry ${entry.name}`;
     case 'uploaded':
     case 'cleaned':
       return `uploaded as https://youtu.be/${s.videoId}`;
@@ -73,10 +75,22 @@ export function describeItem(entry: QueueEntry): string {
   }
 }
 
+// The next run starts by marking an unfinished upload as interrupted, so plan the order with that.
+function asNextRun(state: QueueState): QueueState {
+  return Object.fromEntries(
+    Object.entries(state).map(([name, entry]) => [
+      name,
+      entry.status === 'uploading'
+        ? { ...entry, ...transition(entry, { type: 'INTERRUPTED' }) }
+        : entry,
+    ]),
+  );
+}
+
 export async function getQueue(config: Config): Promise<QueueEntry[]> {
   const items = await listItems(config.queueDir);
   const state = followRenames(items, await loadState(config.queueDir));
-  const { ready, problems } = await findReady(items, state);
+  const { ready, problems } = await findReady(items, asNextRun(state));
   return toEntries(items, state, ready, problems);
 }
 
@@ -98,7 +112,9 @@ async function resetItem(config: Config, name: string, log: Log): Promise<void> 
   const item = items.find((i) => i.name === name);
   if (!item) throw new AppError(`There is no ${name} in the queue folder.`);
   const state = followRenames(items, await loadState(config.queueDir));
-  const current = stateOf(state, item);
+  let current = stateOf(state, item);
+  // We hold the lock, so no other process can still be sending it.
+  if (current.status === 'uploading') current = transition(current, { type: 'INTERRUPTED' });
   if (current.status !== 'failed') throw new AppError(`${name} is ${current.status}, not failed.`);
   state[name] = { ...transition(current, { type: 'RESET' }), file: item.file };
   await saveState(config.queueDir, state);

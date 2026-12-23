@@ -145,6 +145,21 @@ test('retry puts a failed video back in the queue', async () => {
   assert.deepEqual(await res.json(), { lines: ['a.mp4 is back in the queue.'] });
 });
 
+test('an interrupted upload can be resumed, or retried after its last try', async () => {
+  const { config, call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
+  const file = await fingerprint(join(config.queueDir, 'a.mp4'));
+  const slotAfter = async (attempts: number) => {
+    await saveState(config.queueDir, { 'a.mp4': { status: 'uploading', attempts, file } });
+    const body = (await (await call('/api/queue')).json()) as {
+      entries: { slot: number | null }[];
+    };
+    return body.entries[0]?.slot;
+  };
+  assert.equal(await slotAfter(1), 0);
+  assert.equal(await slotAfter(3), null);
+  assert.equal((await call('/api/retry', { name: 'a.mp4' })).status, 200);
+});
+
 test('a second upload while one is running gets 409', async () => {
   const { call } = await start({ 'a.mp4': 'v', 'a.json': '{"title":"A"}' });
   let release!: () => void;

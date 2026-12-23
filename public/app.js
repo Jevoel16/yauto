@@ -74,9 +74,8 @@ function whenLabel(entry) {
   const s = entry.state;
   switch (s.status) {
     case 'queued':
-      return 'Not scheduled';
     case 'uploading':
-      return 'Next run';
+      return 'Not scheduled';
     case 'uploaded':
     case 'cleaned':
       return 'Uploaded';
@@ -94,7 +93,9 @@ function noteFor(entry) {
         ? null
         : `Needs ${entry.name.replace(/\.[^.]+$/, '')}.json next to it.`;
     case 'uploading':
-      return 'Uploading now, or interrupted and retried on the next run.';
+      return s.attempts < MAX_ATTEMPTS
+        ? 'Uploading now, or interrupted and retried on the next run.'
+        : 'Uploading now, or interrupted on its last try. If nothing is running, retry it.';
     case 'uploaded':
     case 'cleaned':
       return h('a', { href: `https://youtu.be/${s.videoId}` }, `youtu.be/${s.videoId}`);
@@ -108,7 +109,7 @@ function noteFor(entry) {
 
 function scheduleRow(entry, busy) {
   const s = entry.state;
-  const stuck = s.status === 'failed' && s.attempts >= MAX_ATTEMPTS;
+  const stuck = ['failed', 'uploading'].includes(s.status) && s.attempts >= MAX_ATTEMPTS;
   const note = noteFor(entry);
   return h(
     'li',

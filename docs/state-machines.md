@@ -16,19 +16,19 @@ A video whose metadata file has a problem is skipped, and the reason is shown in
 
 `session` is the resumable upload YouTube has open: its URL, plus the size and modified time of the metadata file it was opened with. Anyone with the URL can finish that upload, so the dashboard never gets it.
 
-| From        | Event                                       | To                         |
-| ----------- | ------------------------------------------- | -------------------------- |
-| `queued`    | `START_UPLOAD`                              | `uploading` (attempts 1)   |
-| `failed`    | `START_UPLOAD` (attempts < 3)               | `uploading` (attempts + 1) |
-| `failed`    | `RESET` (`retry` command)                   | `queued`                   |
-| `uploading` | `SESSION_CHANGED` (opened or given up)      | `uploading`                |
-| `uploading` | `UPLOAD_OK`                                 | `uploaded`                 |
-| `uploading` | `UPLOAD_FAILED`                             | `failed`                   |
-| `uploading` | `POSTPONED` (out of quota or signed out)    | `failed` (attempts - 1)    |
-| `uploading` | `INTERRUPTED` (found at the start of a run) | `failed`                   |
-| `uploaded`  | `THUMBNAIL_SET`                             | `uploaded`                 |
-| `uploaded`  | `PROCESSING_FAILED`                         | `failed` (attempts 3)      |
-| `uploaded`  | `FILES_DELETED`                             | `cleaned`                  |
+| From        | Event                                            | To                         |
+| ----------- | ------------------------------------------------ | -------------------------- |
+| `queued`    | `START_UPLOAD`                                   | `uploading` (attempts 1)   |
+| `failed`    | `START_UPLOAD` (attempts < 3)                    | `uploading` (attempts + 1) |
+| `failed`    | `RESET` (`retry` command)                        | `queued`                   |
+| `uploading` | `SESSION_CHANGED` (opened or given up)           | `uploading`                |
+| `uploading` | `UPLOAD_OK`                                      | `uploaded`                 |
+| `uploading` | `UPLOAD_FAILED`                                  | `failed`                   |
+| `uploading` | `POSTPONED` (out of quota or signed out)         | `failed` (attempts - 1)    |
+| `uploading` | `INTERRUPTED` (found by the next run or `retry`) | `failed`                   |
+| `uploaded`  | `THUMBNAIL_SET`                                  | `uploaded`                 |
+| `uploaded`  | `PROCESSING_FAILED`                              | `failed` (attempts 3)      |
+| `uploaded`  | `FILES_DELETED`                                  | `cleaned`                  |
 
 `queued`, `uploading` and `failed` pass the session on to each other.
 

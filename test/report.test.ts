@@ -43,6 +43,7 @@ test('describeItem covers every status', () => {
     describeItem(entry({ status: 'uploading', attempts: 1 })),
     'uploading now, or interrupted and retried on the next run',
   );
+  assert.match(describeItem(entry({ status: 'uploading', attempts: 3 })), /retry a\.mp4/);
   assert.equal(
     describeItem(entry({ status: 'cleaned', videoId: 'v1' })),
     'uploaded as https://youtu.be/v1',
