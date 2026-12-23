@@ -5,6 +5,9 @@ fps = 30
 duration = 14
 background = "#f4ead5"
 
+[narrator]
+service = "windows"   # speaks without any setup. Leave this out for Kokoro
+
 [audio]
 file = "assets/tune.ogg"
 volume = 0.6

@@ -235,7 +235,7 @@ fn speech_has_to_fit_its_scene() {
     let spec = dir.file("speech.toml");
     let write = |duration: f64, voice: &str| {
         let text = format!(
-            "size = \"64x64\"\nfps = 30\nduration = {duration}\n[[scenes]]\nname = \"talk\"\n\
+            "size = \"64x64\"\nfps = 30\nduration = {duration}\n[narrator]\nservice = \"windows\"\n[[scenes]]\nname = \"talk\"\n\
              [scenes.voice]\nname = \"{voice}\"\ntext = \"One, two, three, four, five, six, seven.\"\n"
         );
         std::fs::write(&spec, text).unwrap();

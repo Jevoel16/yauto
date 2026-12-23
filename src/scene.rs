@@ -88,11 +88,27 @@ pub enum Speaker {
     },
     Recording(PathBuf),
     /// `saved` is where `videogen narrate` keeps the finished line.
+    Kokoro {
+        voice: String,
+        speed: f64,
+        saved: PathBuf,
+    },
+    /// `saved` is where `videogen narrate` keeps the finished line.
     Gemini {
         voice: String,
         style: String,
         saved: PathBuf,
     },
+}
+
+impl Speaker {
+    /// The file `videogen narrate` makes, for voices that need it.
+    pub fn saved(&self) -> Option<&Path> {
+        match self {
+            Speaker::Kokoro { saved, .. } | Speaker::Gemini { saved, .. } => Some(saved),
+            Speaker::Windows { .. } | Speaker::Recording(_) => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -379,8 +395,9 @@ struct RawNarrator {
 #[serde(rename_all = "lowercase")]
 enum Service {
     #[default]
-    Windows,
+    Kokoro,
     Gemini,
+    Windows,
 }
 
 #[derive(Deserialize)]
@@ -701,7 +718,6 @@ fn check_voice(
 ) -> Result<Voice, String> {
     let start = clock.scaled(clock.time("start", raw.start, 0.0)?);
     let volume = volume(raw.volume)?;
-    let gemini = narrator.service == Service::Gemini;
     if let Some(file) = &raw.file {
         for (field, set) in [
             ("name", raw.name.is_some()),
@@ -730,32 +746,49 @@ fn check_voice(
             return Err(format!("{field}: it must be on one line"));
         }
     }
-    let speaker = if gemini {
-        if raw.rate.is_some() {
-            return Err("rate: Gemini has none. Put the speed in style, such as \"fast\"".into());
-        }
-        let voice = if name.is_empty() { "Puck".into() } else { name };
-        let saved = folder
+    let rate = raw.rate.unwrap_or(0);
+    if !(-10..=10).contains(&rate) {
+        return Err(format!(
+            "rate: {rate} is out of range, use -10 (slow) to 10 (fast)"
+        ));
+    }
+    if narrator.service != Service::Gemini && !style.is_empty() {
+        return Err(
+            "style: only Gemini can change its mood. Set service = \"gemini\" in [narrator]".into(),
+        );
+    }
+    let saved = |parts: &[&str]| {
+        folder
             .join("voices")
-            .join(format!("{}.wav", line_id(&[&voice, &style, &raw.text])));
-        Speaker::Gemini {
-            voice,
-            style,
-            saved,
+            .join(format!("{}.wav", line_id(parts)))
+    };
+    let speaker = match narrator.service {
+        Service::Kokoro => {
+            let voice = kokoro_voice(&name)?;
+            // A little quicker than Kokoro's own pace, which drags in a video.
+            let speed = 1.1 * (1.0 + f64::from(rate) * 0.05);
+            let saved = saved(&["kokoro", &voice, &rate.to_string(), &raw.text]);
+            Speaker::Kokoro {
+                voice,
+                speed,
+                saved,
+            }
         }
-    } else {
-        if !style.is_empty() {
-            return Err(
-                "style: Windows voices have none. Set service = \"gemini\" in [narrator]".into(),
-            );
+        Service::Gemini => {
+            if raw.rate.is_some() {
+                return Err(
+                    "rate: Gemini has none. Put the speed in style, such as \"fast\"".into(),
+                );
+            }
+            let voice = if name.is_empty() { "Puck".into() } else { name };
+            let saved = saved(&[&voice, &style, &raw.text]);
+            Speaker::Gemini {
+                voice,
+                style,
+                saved,
+            }
         }
-        let rate = raw.rate.unwrap_or(0);
-        if !(-10..=10).contains(&rate) {
-            return Err(format!(
-                "rate: {rate} is out of range, use -10 (slow) to 10 (fast)"
-            ));
-        }
-        Speaker::Windows { name, rate }
+        Service::Windows => Speaker::Windows { name, rate },
     };
     Ok(Voice {
         text: raw.text,
@@ -763,6 +796,25 @@ fn check_voice(
         volume,
         start,
     })
+}
+
+/// The three house voices by first name, or any English voice by its full name such as `af_bella`.
+fn kokoro_voice(name: &str) -> Result<String, String> {
+    let full = match name.to_ascii_lowercase().as_str() {
+        "" | "fenrir" => "am_fenrir".into(),
+        "michael" => "am_michael".into(),
+        "heart" => "af_heart".into(),
+        other => other.to_owned(),
+    };
+    let english = ["af_", "am_", "bf_", "bm_"]
+        .iter()
+        .any(|start| full.starts_with(start));
+    if english && full.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+        return Ok(full);
+    }
+    Err(format!(
+        "name: \"{name}\" isn't a Kokoro voice. Use Fenrir, Michael, Heart or a full name like \"af_bella\""
+    ))
 }
 
 /// A file name that changes when the voice, the style or the words change (64-bit FNV-1a).
@@ -1507,7 +1559,40 @@ size = ["50%", 20]
             "name = \"two\"",
             "name = \"two\"\nvoice = { text = \"Hi\", style = \"sad\" }",
         ));
-        assert!(err.unwrap_err().contains("style: Windows voices have none"));
+        assert!(
+            err.unwrap_err()
+                .contains("style: only Gemini can change its mood")
+        );
+    }
+
+    #[test]
+    fn kokoro_reads_when_no_narrator_is_set() {
+        let speaker = |line: &str| {
+            let voice = format!("name = \"two\"\nvoice = {{ text = \"Hi\"{line} }}");
+            Ok::<_, String>(
+                read(&TWO.replace("name = \"two\"", &voice))?
+                    .scenes
+                    .remove(1)
+                    .voice
+                    .unwrap()
+                    .speaker,
+            )
+        };
+        let voice = |line: &str| match speaker(line).unwrap() {
+            Speaker::Kokoro { voice, speed, .. } => (voice, speed),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(voice(""), ("am_fenrir".into(), 1.1));
+        assert_eq!(voice(", name = \"Michael\"").0, "am_michael");
+        assert_eq!(voice(", name = \"heart\"").0, "af_heart");
+        assert_eq!(voice(", name = \"bf_emma\"").0, "bf_emma");
+        assert!(voice(", rate = 4").1 > 1.3);
+        assert!(
+            speaker(", name = \"Zira\"")
+                .unwrap_err()
+                .contains("isn't a Kokoro voice")
+        );
+        assert!(speaker(", rate = 11").unwrap_err().contains("rate: 11"));
     }
 
     #[test]

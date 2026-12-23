@@ -102,7 +102,7 @@ duration = 5
 
 [scenes.voice]
 text = "Text to read aloud."
-name = "Zira"       # part of a name from `videogen voices`, default the first one
+name = "Michael"    # default Fenrir
 rate = 0            # -10 (slow) to 10 (fast)
 start = 0.5         # scene seconds, default 0
 volume = 1
@@ -110,9 +110,38 @@ volume = 1
 
 `videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
 
-By default the speech is made on your PC with the voices built into Windows. They only speak English and sound flat. Two other sources sound human:
+An optional `[narrator]` table picks who reads:
 
-**Your own recording.** Give a sound file instead of `name` and `rate`. You can keep `text` next to it as the script.
+| `service` | Sounds | Languages | Needs |
+|---|---|---|---|
+| `kokoro` (default) | Human, one steady mood | English | `scripts/setup-kokoro.ps1` once, about 500 MB |
+| `gemini` | Human, with a mood you describe | Many, Filipino included | A Google key and internet |
+| `windows` | Flat | English | Nothing |
+
+```toml
+[narrator]
+service = "gemini"
+name = "Puck"       # used by every line that has no name of its own
+style = "excited storyteller for a superhero cartoon, fast and playful"   # Gemini only
+```
+
+**Making the lines.** Kokoro and Gemini lines are made once, before rendering:
+
+```bash
+videogen narrate scene.toml
+```
+
+They are saved in a `voices` folder next to the scene file, so `check` and `render` work offline. Changing a line's words, voice, speed or style makes a new one and leaves the rest alone.
+
+**Kokoro** runs on your PC and has no limits. Its house voices are `Fenrir`, `Michael` and `Heart`. Any other English one works by its full name, such as `af_bella` or `bm_george`. To install it somewhere other than `%USERPROFILE%\.videogen\kokoro`, run the script with `-Folder` and set `VIDEOGEN_KOKORO` to that folder.
+
+**Gemini** works out the language from the text. A line can have its own `style`, and `rate` isn't used. Create a key at https://aistudio.google.com/apikey and save it as the Windows user variable `GEMINI_API_KEY`, never in a scene file. `narrate` sends each line's text and style to Google.
+
+Google decides whether a key is free: it is while its project has no billing account linked, which the "Billing Tier" column at https://aistudio.google.com/projects shows. A free project that reaches its limit gets an error, not a bill. On 2026-12-23 the free limit was 3 requests a minute and 10 a day, and each line is one request. `narrate` waits for the per-minute limit. At the daily limit it stops, keeps the finished lines and continues on the next run. On the free tier, the text can be used to improve Google's products.
+
+**Windows** voices speak while checking and rendering, so they need no `narrate`. `name` is part of a name from `videogen voices`.
+
+**Your own recording** goes in `file`, instead of `name` and `rate`. You can keep `text` next to it as the script.
 
 ```toml
 [scenes.voice]
@@ -120,23 +149,6 @@ text = "Text I read aloud."
 file = "recordings/line-01.m4a"
 start = 0.5
 ```
-
-**Gemini speech.** Set a narrator for the whole video:
-
-```toml
-[narrator]
-service = "gemini"
-name = "Puck"       # a Gemini voice, default Puck
-style = "excited storyteller for a superhero cartoon, fast and playful"
-```
-
-Every line with a `text` is then read by Gemini. A line can have its own `name` or `style`. Gemini works out the language from the text, so Filipino needs no setting.
-
-1. Create a key at https://aistudio.google.com/apikey and save it as the Windows user variable `GEMINI_API_KEY`. Never put it in a scene file.
-2. Run `videogen narrate scene.toml`. It sends each line's text and style to Google and saves the sound in a `voices` folder next to the scene file.
-3. Use `check` and `render` as usual. They only read the saved files, so they work offline.
-
-A line is made once. Changing its words, voice or style makes a new one, and nothing else is requested again. The free tier allows a few lines a minute, so `narrate` waits as long as Google asks and carries on. When the daily limit runs out it stops, the lines so far are kept and the next run continues. Google decides whether a key is free: it is while its project has no billing account linked, which the "Billing Tier" column at https://aistudio.google.com/projects shows. A free project that reaches its limit gets an error, not a bill. On Google's free tier, the text can be used to improve Google's products.
 
 ## Footage
 

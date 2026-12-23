@@ -62,11 +62,16 @@
 - Choice: a `clip` scene takes any file, and FFmpeg resamples it to the video's size and fps. A service's output works without videogen knowing the service.
 - Trade-off: making the clip is a manual step until one service is chosen. See [footage-services.md](footage-services.md).
 
-## Gemini lines are made by a separate command
-- Problem: Windows voices sound flat and can't speak Filipino. A natural voice needs an online service, and a render shouldn't depend on one.
-- Options: call the service while rendering, bundle a local voice model, or make the lines beforehand.
-- Choice: `videogen narrate` makes the lines and saves them under a name built from the voice, style and words. Rendering reads the files. It runs through PowerShell like the Windows voices, so it needs no web crate, and the key is read from the user's settings and never printed.
-- Trade-off: one more step, and the text goes to Google. No local model with good Filipino turned up.
+## Voice lines are made before rendering
+- Problem: Windows voices sound flat. Natural ones come from an online service or a large local model, and a render shouldn't wait for either.
+- Choice: `videogen narrate` makes the lines and saves them under a name built from the voice, settings and words. Checking and rendering only read files.
+- Trade-off: one more step after changing the words.
+
+## Kokoro is the default narrator
+- Problem: the default voice should sound human, cost nothing and have no daily limit.
+- Options: Windows voices, Gemini's free tier (10 requests a day), or an open model on the PC.
+- Choice: Kokoro (Apache 2.0). It reads about four times faster than real time without a graphics card. A setup script installs it in its own Python environment, checks the files against known hashes, and videogen starts it with a fixed script and the text on stdin.
+- Trade-off: a 500 MB install, English only and one mood. Gemini covers emotion and Filipino.
 
 ## videogen reads sprite specs itself
 - Problem: sprites are made with spritegen, as TOML.

@@ -50,7 +50,7 @@ English is the default. When the user asks for Taglish or Tagalog, or for anothe
 - Write it the way young Filipinos really talk, not as a word-for-word translation. Taglish keeps everyday English words (power, block, hero, team) and uses Tagalog for the feeling and the jokes. Names stay the same.
 - Change the narration, captions, speech bubbles and signs together, and show the new narration to the user before rendering.
 - Keep each version in its own files: `<name>-english`, `<name>-taglish`. The scenes, characters and total length stay the same. Speech lengths differ, so time the scenes again.
-- The Windows voices only speak English and mangle Tagalog. Say so, and use a recording or a voice that supports Filipino instead. Gemini lists Filipino as supported; put "natural Taglish, like a young Filipino YouTuber" in the style.
+- Kokoro and the Windows voices only speak English and mangle Tagalog. Use Gemini or a recording. Gemini lists Filipino as supported; put "natural Taglish, like a young Filipino YouTuber" in the style.
 
 ## Changing the length
 
@@ -62,10 +62,12 @@ If a length isn't a whole number of frames, videogen names the two nearest ones.
 
 - **Motion and depth:** use `typing` and `count` instead of one item per letter or number, `copies` with `turn` for rings and trails, `path` and `orbit` for curves, and `glow`, `shadow`, a large blurred circle and a slow `camera` push so scenes don't look flat. `examples/effects.toml` shows each one.
 - **Pixel art:** make sprites with the `sprite` skill, then use the `.toml` in a `sprite` item. Use one `pixel` value for the whole scene.
-- **Voice-over:** use Gemini when the user has a key: `[narrator]` with `service = "gemini"`, a `name` and a `style`. Write the style like a note to an actor, for example "excited storyteller for a kids' superhero cartoon, quick, with little pauses before the jokes", and give sad or scary lines their own `style`. Lively voices: Puck, Laomedeia (upbeat), Fenrir (excitable), Sadachbia (lively). Run `videogen narrate <name>.toml` before `check`; time the scenes from the lengths `check` prints. If it says there is no key, give the user the steps in `docs/spec.md` and never ask for the key itself.
-  Gemini must stay free. The key's project is free only while it has no billing account, and the request can't force that. Before the user's first Gemini line, have them confirm that "Billing Tier" says Free at https://aistudio.google.com/projects. When a limit runs out, wait and run `narrate` again. Never suggest turning on billing.
-  A recording works too: `file = "line-01.m4a"`. Windows voices (`videogen voices`) are the fallback: English only and flat, about 2.5 words a second. Start a line after its scene's transition.
-  For a new narrator, or the first Taglish video, make a sample of one or two lines and let the user hear it before doing all of them.
+- **Voice-over:** three services, set in `[narrator]`. After writing the lines, run `videogen narrate <name>.toml` before `check`, then time the scenes from the lengths it prints. Start a line after its scene's transition.
+  - **Kokoro** is the default for English, and needs no `[narrator]` table: free, offline, no limits. The user picked three voices. **Fenrir** is the main narrator, **Michael** the second voice (calm explaining, a contrasting narrator) and **Heart** the warm one (gentle scenes, female characters). Use one voice for a short video. In a story, change voice by chapter or character, not line by line. It can't change its mood, so use `rate` (-2 for sad, 2 for exciting) and the words.
+  - **Gemini** when the user wants real emotion, or Taglish or Tagalog. Write `style` like a note to an actor, and give sad or scary lines their own. Lively voices: Puck, Laomedeia (upbeat), Fenrir (excitable), Sadachbia (lively). The free limit was 10 requests a day and each line is one, so tell the user how many days the lines need before starting. If there is no key, give them the steps in `docs/spec.md` and never ask for the key itself.
+    It must stay free. The key's project is free only while it has no billing account, and the request can't force that. Before the user's first Gemini line, have them confirm that "Billing Tier" says Free at https://aistudio.google.com/projects. Never suggest turning on billing.
+  - **A recording** works too: `file = "line-01.m4a"`. Windows voices are the last resort: flat and English only.
+  For a narrator the user hasn't heard, make a sample of one or two lines first.
 - **Music:** only a file the user gives you, or one whose licence allows it. Never download copyrighted music.
 - **Realistic footage:** use clips already on disk with `[scenes.clip]`. videogen doesn't make AI footage. If the user wants some, `docs/footage-services.md` compares services. Never sign up, pay or ask for a key.
 

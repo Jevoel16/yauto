@@ -1,8 +1,8 @@
-//! Speech: Windows voices, recordings, and lines made by Gemini. PowerShell runs the first and last.
+//! Speech: Kokoro (offline), Gemini (online), Windows voices and recordings.
 
 use crate::audio::{RATE, Speech};
 use crate::ffmpeg::{self, Reader};
-use crate::scene::{Speaker, Video};
+use crate::scene::{Speaker, Video, Voice};
 use crate::timeline::show_seconds;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,9 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const SPEAK: &str = include_str!("speak.ps1");
+const KOKORO: &str = include_str!("kokoro.py");
+/// Replaces the folder that `scripts/setup-kokoro.ps1` installs to.
+const KOKORO_SETTING: &str = "VIDEOGEN_KOKORO";
 const GEMINI: &str = include_str!("gemini.ps1");
 const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const LIST: &str = "Add-Type -AssemblyName System.Speech; \
@@ -28,10 +31,15 @@ pub fn speak_all(video: &Video) -> Result<Vec<Speech>, String> {
         let samples = match &voice.speaker {
             Speaker::Windows { name, rate } => windows(name, *rate, &voice.text),
             Speaker::Recording(file) => recording(file),
-            Speaker::Gemini { saved, .. } if !saved.is_file() => Err(
-                "this line hasn't been made yet. Run `videogen narrate` on the scene file".into(),
-            ),
-            Speaker::Gemini { saved, .. } => recording(saved),
+            Speaker::Kokoro { saved, .. } | Speaker::Gemini { saved, .. } => {
+                if !saved.is_file() {
+                    return Err(fail(
+                        "this line hasn't been made yet. Run `videogen narrate` on the scene file"
+                            .into(),
+                    ));
+                }
+                recording(saved)
+            }
         }
         .map_err(fail)?;
         let length = samples.len() as f64 / f64::from(RATE);
@@ -85,13 +93,14 @@ struct Reply {
 }
 
 /// The scripts never change. Everything else goes in on stdin, so it can't run as a command.
-fn run(script: &str, input: &str) -> Result<Reply, String> {
-    let mut child = powershell(script)
+fn run(mut command: Command, input: &str) -> Result<Reply, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("couldn't start Windows PowerShell: {e}"))?;
+        .map_err(|e| format!("couldn't start {program}: {e}"))?;
     let sent = match child.stdin.take() {
         Some(mut stdin) => stdin.write_all(input.as_bytes()),
         None => Ok(()),
@@ -110,7 +119,7 @@ fn run(script: &str, input: &str) -> Result<Reply, String> {
 }
 
 fn windows(name: &str, rate: i32, text: &str) -> Result<Vec<i16>, String> {
-    let reply = run(SPEAK, &format!("{name}\n{rate}\n{text}"))?;
+    let reply = run(powershell(SPEAK), &format!("{name}\n{rate}\n{text}"))?;
     match reply.code {
         Some(0) => {}
         Some(3) => return Err(format!("name: \"{name}\": {}", reply.errors)),
@@ -144,41 +153,99 @@ fn recording(file: &Path) -> Result<Vec<i16>, String> {
     trimmed(samples).ok_or_else(|| format!("file: {} is silent", file.display()))
 }
 
-/// Makes every Gemini line that isn't saved yet. Finished lines are kept, so it can continue later.
+/// Makes every line that isn't saved yet. Finished lines are kept, so it can continue later.
 pub fn narrate(video: &Video) -> Result<(), String> {
-    let lines: Vec<_> = video
+    let lines: Vec<(&str, &Voice)> = video
         .scenes
         .iter()
-        .filter_map(
-            |scene| match scene.voice.as_ref().map(|v| (&v.speaker, &v.text)) {
-                Some((
-                    Speaker::Gemini {
-                        voice,
-                        style,
-                        saved,
-                    },
-                    text,
-                )) => Some((&scene.label, voice, style, saved, text)),
-                _ => None,
-            },
-        )
+        .filter_map(|scene| Some((scene.label.as_str(), scene.voice.as_ref()?)))
+        .filter(|(_, voice)| voice.speaker.saved().is_some())
         .collect();
     if lines.is_empty() {
-        return Err("there is nothing to make. Set service = \"gemini\" in [narrator]".into());
+        return Err(
+            "there is nothing to make: no scene has a voice line for Kokoro or Gemini".into(),
+        );
     }
-    let ready = lines.iter().filter(|line| line.3.is_file()).count();
+    let missing: Vec<_> = lines
+        .iter()
+        .filter(|(_, voice)| voice.speaker.saved().is_some_and(|saved| !saved.is_file()))
+        .collect();
+    let ready = lines.len() - missing.len();
     println!("{} line(s), {ready} already made", lines.len());
-    let missing = lines.iter().filter(|line| !line.3.is_file());
-    for (made, (label, voice, style, saved, text)) in missing.enumerate() {
-        gemini(voice, style, text, saved).map_err(|e| {
-            format!(
-                "{label}, voice: {e}\n{} of {} lines are saved. Run it again to continue",
-                ready + made,
-                lines.len()
-            )
-        })?;
-        println!("{label}: made");
+    kokoro(missing.iter().map(|(_, voice)| *voice))?;
+    for (label, voice) in missing {
+        if let Speaker::Gemini {
+            voice: name,
+            style,
+            saved,
+        } = &voice.speaker
+        {
+            gemini(name, style, &voice.text, saved).map_err(|e| {
+                let done = lines
+                    .iter()
+                    .filter(|(_, v)| v.speaker.saved().is_some_and(Path::is_file))
+                    .count();
+                format!(
+                    "{label}, voice: {e}\n{done} of {} lines are saved. Run it again to continue",
+                    lines.len()
+                )
+            })?;
+            println!("{label}: made");
+        }
     }
+    Ok(())
+}
+
+/// All lines go to one process, because loading the model takes longer than reading a line.
+fn kokoro<'a>(voices: impl Iterator<Item = &'a Voice>) -> Result<(), String> {
+    let mut fields = Vec::new();
+    for voice in voices {
+        if let Speaker::Kokoro {
+            voice: name,
+            speed,
+            saved,
+        } = &voice.speaker
+        {
+            let text = voice.text.replace('\0', " ");
+            fields.extend([
+                saved.display().to_string(),
+                name.clone(),
+                speed.to_string(),
+                text,
+            ]);
+        }
+    }
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let folder = match std::env::var_os(KOKORO_SETTING) {
+        Some(folder) => PathBuf::from(folder),
+        None => std::env::home_dir()
+            .unwrap_or_default()
+            .join(".videogen")
+            .join("kokoro"),
+    };
+    let python = folder.join("venv").join("Scripts").join("python.exe");
+    if !python.is_file() {
+        return Err(format!(
+            "Kokoro isn't installed in {}. Run scripts\\setup-kokoro.ps1 from the videogen folder, \
+             or set service = \"windows\" in [narrator]",
+            folder.display()
+        ));
+    }
+    let input: String = [folder.display().to_string()]
+        .iter()
+        .chain(&fields)
+        .map(|f| format!("{f}\0"))
+        .collect();
+    let mut command = Command::new(&python);
+    command.args(["-I", "-c", KOKORO]);
+    let reply = run(command, &input)?;
+    if reply.code != Some(0) {
+        let last = reply.errors.lines().last().unwrap_or("it gave no reason");
+        return Err(format!("Kokoro stopped: {last}"));
+    }
+    println!("Kokoro: made {} line(s)", fields.len() / 4);
     Ok(())
 }
 
@@ -186,14 +253,14 @@ pub fn narrate(video: &Video) -> Result<(), String> {
 fn gemini(voice: &str, style: &str, text: &str, saved: &Path) -> Result<(), String> {
     const TRIES: u32 = 6;
     let input = format!("{GEMINI_URL}\n{voice}\n{style}\n{text}");
-    let mut reply = run(GEMINI, &input)?;
+    let mut reply = run(powershell(GEMINI), &input)?;
     for _ in 1..TRIES {
         let Some(seconds) = wait_hint(&reply.errors).filter(|_| reply.code == Some(5)) else {
             break;
         };
         println!("  waiting {seconds} s for the per-minute limit");
         std::thread::sleep(Duration::from_secs(seconds));
-        reply = run(GEMINI, &input)?;
+        reply = run(powershell(GEMINI), &input)?;
     }
     save(reply, saved)
 }

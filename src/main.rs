@@ -12,7 +12,7 @@ Usage:
   videogen check  <scene.toml>                          [--duration T]
   videogen frame  <scene.toml> -o <out.png> --at T      [--duration T]   one frame
   videogen render <scene.toml> -o <out.mp4>             [--duration T]
-  videogen narrate <scene.toml>                         make the Gemini voice lines
+  videogen narrate <scene.toml>                         make the voice lines
   videogen presets                                      list the size names
   videogen voices                                       list the installed voices
 
