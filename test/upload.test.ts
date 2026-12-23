@@ -94,9 +94,20 @@ test('a session from an earlier run that finished returns its video', async () =
   assert.equal(puts.length, 1);
 });
 
+test('a refused check does not send the video again', async () => {
+  const { run, opened, saved, puts } = await setup([status(403)], {
+    resume: { url: '', canResume: true },
+  });
+  await assert.rejects(run(), /403.*wasn't sent again/);
+  assert.equal(opened.length, 0);
+  assert.equal(puts.length, 1);
+  assert.deepEqual(saved, []);
+});
+
 test('opens a new session when the old one is gone or the metadata changed', async () => {
   for (const [first, canResume] of [
     [status(404), true],
+    [status(410), true],
     [status(308, { range: 'bytes=0-3' }), false],
   ] as const) {
     const { run, opened, saved, puts, url } = await setup([first, complete], {

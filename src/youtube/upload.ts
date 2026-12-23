@@ -77,11 +77,15 @@ async function checkSession(url: string, token: string, size: number): Promise<S
     headers: { Authorization: `Bearer ${token}`, 'Content-Range': `bytes */${size}` },
     redirect: 'manual',
   });
+  if (res.status === 404 || res.status === 410) return null;
   try {
     return await readResult(res);
   } catch (error) {
     if (error instanceof RetryableError || error instanceof TryLaterError || res.ok) throw error;
-    return null;
+    // Any other refusal doesn't say whether the video arrived, so sending it again could post it twice.
+    throw new AppError(
+      `${(error as Error).message} The video may already be on YouTube, so it wasn't sent again. Check YouTube Studio.`,
+    );
   }
 }
 
