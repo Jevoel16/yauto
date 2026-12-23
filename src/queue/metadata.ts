@@ -10,6 +10,8 @@ export type VideoMetadata = {
   publishAt?: string;
   thumbnail?: string;
   madeForKids: boolean;
+  // False keeps the video off the Facebook Page.
+  facebook: boolean;
 };
 
 export type MetadataResult = { ok: true; value: VideoMetadata } | { ok: false; errors: string[] };
@@ -26,6 +28,7 @@ const KNOWN_KEYS = [
   'publishAt',
   'thumbnail',
   'madeForKids',
+  'facebook',
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,6 +113,9 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
   const madeForKids = raw.madeForKids ?? false;
   if (typeof madeForKids !== 'boolean') errors.push('madeForKids must be true or false.');
 
+  const facebook = raw.facebook ?? true;
+  if (typeof facebook !== 'boolean') errors.push('facebook must be true or false.');
+
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -120,6 +126,7 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
       categoryId: categoryId as string,
       privacy: privacy as Privacy,
       madeForKids: madeForKids as boolean,
+      facebook: facebook as boolean,
       ...(publishAt !== undefined && { publishAt: new Date(publishAt as string).toISOString() }),
       ...(thumbnail !== undefined && { thumbnail: thumbnail as string }),
     },

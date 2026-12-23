@@ -47,6 +47,19 @@
 - Choice: `node:http` and plain browser JavaScript. It's one page that reads the same services the CLI uses, so no new dependency or build step.
 - Trade-off: routing and body parsing are written by hand in `src/web/server.ts`. If the dashboard grows past a few pages, a framework would be worth it.
 
+## Facebook has its own command and state file
+
+- Problem: the same video should go to YouTube and a Facebook Page, and either one can be down, signed out or waiting for approval.
+- Options: post to both in `upload`, or a separate `facebook` command with its own state.
+- Choice: a separate command. Facebook posting works before the YouTube audit is approved, and a failure on one site doesn't use up attempts on the other.
+- Trade-off: two commands to schedule. Files stay on disk until both sites have the video.
+
+## Pasted token instead of a Facebook login page
+
+- Options: a browser sign-in like the YouTube one, or pasting a token from Meta's Graph API Explorer.
+- Choice: pasting. It's done rarely, and it saves setting up a login redirect that Meta accepts from a local program.
+- Trade-off: one more manual step, repeated about every 60 days for videos that are too long for a reel.
+
 ## The video maker lives in this repo
 
 - Problem: I make videos with videogen and upload them with yauto, but switching between two projects for one video is slow.

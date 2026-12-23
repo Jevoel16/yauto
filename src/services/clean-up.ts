@@ -17,6 +17,8 @@ export type CleanUpContext = {
   state: QueueState;
   apply: (item: QueueItem, event: ItemEvent) => Promise<void>;
   getToken: () => Promise<string>;
+  // Why another site still needs the video, or null.
+  neededBy: (item: QueueItem) => Promise<string | null>;
   log: (line: string) => void;
 };
 
@@ -56,6 +58,11 @@ async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Upload
       log(`${item.name} has a problem on YouTube: ${processing.error} Its files were kept.`);
       return apply(item, { type: 'PROCESSING_FAILED', error: processing.error });
     case 'processed': {
+      const needed = await ctx.neededBy(item);
+      if (needed) {
+        log(`Kept ${item.name} for Facebook: ${needed}`);
+        return;
+      }
       const thumbnail = await unusedThumbnail(ctx, item, current);
       // The video goes last: while it's here, the next run tries again if one of these fails.
       if (thumbnail) await deleteFile(thumbnail);

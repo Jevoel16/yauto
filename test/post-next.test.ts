@@ -1,0 +1,224 @@
+import { afterEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, rename, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Config } from '../src/config.ts';
+import { loginPath } from '../src/facebook/auth.ts';
+import { loadPosts } from '../src/queue/posts.ts';
+import { fingerprint, saveState } from '../src/queue/queue.ts';
+import { neededByFacebook, postNext, retryPost } from '../src/services/post-next.ts';
+import { uploadNext } from '../src/services/upload-next.ts';
+
+afterEach(() => mock.restoreAll());
+
+const REEL = { seconds: 60, width: 1080, height: 1920 };
+const LONG = { ...REEL, seconds: 300 };
+const read = (info: typeof REEL) => async () => info;
+const quiet = () => {};
+
+async function setup(meta: Record<string, unknown> = {}, connected = true): Promise<Config> {
+  const dir = await mkdtemp(join(tmpdir(), 'yt-fb-'));
+  const queueDir = join(dir, 'queue');
+  const tokenPath = join(dir, 'token.json');
+  await mkdir(queueDir);
+  await writeFile(join(queueDir, 'a.mp4'), 'video');
+  await writeFile(join(queueDir, 'a.json'), JSON.stringify({ title: 'A', ...meta }));
+  await writeFile(
+    tokenPath,
+    JSON.stringify({ accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 }),
+  );
+  const facebook = { appId: '42', appSecret: 's' };
+  const config = { clientId: 'i', clientSecret: 's', port: 5317, queueDir, tokenPath, facebook };
+  const login = { pageId: '7', pageName: 'P', pageToken: 'page', userToken: 'user' };
+  if (connected) {
+    await writeFile(loginPath(config), JSON.stringify({ ...login, userExpiresAt: null }));
+  }
+  return config;
+}
+
+type Call = { url: string; auth: string | undefined; body: unknown };
+
+function fakeFacebook(
+  options: { publish?: () => Response; status?: unknown; start?: Response } = {},
+) {
+  const calls: Call[] = [];
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const body = init?.body;
+    const headers = init?.headers as Record<string, string> | undefined;
+    calls.push({ url, auth: headers?.Authorization, body });
+    if (url.includes('fields=status')) return Response.json({ status: options.status });
+    if (url.includes('googleapis.com')) {
+      return Response.json({ items: [{ status: { uploadStatus: 'processed' } }] });
+    }
+    if (url.startsWith('https://rupload.facebook.com/')) return Response.json({ success: true });
+    if (url.includes('/42/uploads')) return Response.json({ id: 'upload:1' });
+    if (url.endsWith('/upload:1')) return Response.json({ h: 'handle' });
+    if (url.startsWith('https://graph-video.'))
+      return options.publish?.() ?? Response.json({ id: 'v9' });
+    if (url.endsWith('/7/video_reels')) {
+      if (String(body).includes('upload_phase=start')) {
+        return (
+          options.start ??
+          Response.json({
+            video_id: 'v1',
+            upload_url: 'https://rupload.facebook.com/video-upload/v1',
+          })
+        );
+      }
+      return options.publish?.() ?? Response.json({ success: true });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  return calls;
+}
+
+const postOfA = async (config: Config) => {
+  const { name, ...post } = Object.values(await loadPosts(config.queueDir))[0]!;
+  assert.equal(name, 'a.mp4');
+  return post;
+};
+const live = { video_status: 'ready', publishing_phase: { status: 'complete' } };
+
+test('posts a short upright video as a reel, then confirms it on the next run', async () => {
+  const config = await setup({ description: 'D' });
+  const calls = fakeFacebook({ status: live });
+  await postNext(config, quiet, read(REEL));
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((call) => call.auth === 'OAuth page' && !call.url.includes('page')));
+  assert.match(String(calls[2]!.body), /description=A%0A%0AD/);
+  assert.deepEqual(await postOfA(config), { status: 'processing', videoId: 'v1' });
+
+  await postNext(config, quiet, read(REEL));
+  assert.deepEqual(await postOfA(config), { status: 'posted', videoId: 'v1' });
+  assert.equal(calls.length, 4);
+});
+
+test('posts a longer video through the Page videos call', async () => {
+  const config = await setup();
+  const calls = fakeFacebook();
+  await postNext(config, quiet, read(LONG));
+  assert.deepEqual(
+    calls.map((call) => call.auth),
+    ['OAuth user', 'OAuth user', 'OAuth page'],
+  );
+  assert.equal((calls[2]!.body as FormData).get('fbuploader_video_file_chunk'), 'handle');
+  assert.deepEqual(await postOfA(config), { status: 'processing', videoId: 'v9' });
+});
+
+test('a lost publish answer is never sent again without a retry', async () => {
+  for (const info of [REEL, LONG]) {
+    const config = await setup();
+    const publish = () => new Response('', { status: 502 });
+    const calls = fakeFacebook({ publish, status: { video_status: 'upload_complete' } });
+    await assert.rejects(postNext(config, quiet, read(info)));
+    assert.equal((await postOfA(config)).status, 'unsure');
+    const sent = calls.length;
+    await postNext(config, quiet, read(info));
+    assert.ok(calls.slice(sent).every((call) => call.url.includes('fields=status')));
+
+    await retryPost(config, 'a.mp4', quiet);
+    assert.equal((await postOfA(config)).status, 'waiting');
+    mock.restoreAll();
+  }
+});
+
+test('a lost answer is settled when Facebook turns out to have the reel', async () => {
+  const config = await setup();
+  fakeFacebook({ publish: () => new Response('', { status: 502 }), status: live });
+  await assert.rejects(postNext(config, quiet, read(REEL)));
+  await postNext(config, quiet, read(REEL));
+  assert.deepEqual(await postOfA(config), { status: 'posted', videoId: 'v1' });
+});
+
+test('an expired sign-in does not use up an attempt, a refusal does', async () => {
+  for (const [code, attempts] of [
+    [190, 0],
+    [1363128, 1],
+  ] as const) {
+    const config = await setup();
+    const publish = () => Response.json({ error: { code, message: 'no' } }, { status: 400 });
+    fakeFacebook({ publish });
+    await assert.rejects(postNext(config, quiet, read(REEL)));
+    const post = await postOfA(config);
+    assert.ok(post.status === 'failed' && post.attempts === attempts);
+    mock.restoreAll();
+  }
+});
+
+test('the token is never sent to an upload address outside Facebook', async () => {
+  const config = await setup();
+  const start = Response.json({
+    video_id: 'v1',
+    upload_url: 'https://rupload.facebook.com.evil.test/',
+  });
+  const calls = fakeFacebook({ start });
+  await assert.rejects(postNext(config, quiet, read(REEL)), /unexpected upload address/);
+  assert.equal(calls.length, 1);
+});
+
+test('private, opted-out and scheduled videos stay off the Page', async () => {
+  const later = new Date(Date.now() + 86_400_000).toISOString();
+  for (const meta of [{ privacy: 'private' }, { facebook: false }, { publishAt: later }]) {
+    const config = await setup(meta);
+    const calls = fakeFacebook();
+    await postNext(config, quiet, read(REEL));
+    assert.equal(calls.length, 0);
+    mock.restoreAll();
+  }
+});
+
+test('a video whose publish time has passed goes out', async () => {
+  const config = await setup({ publishAt: '2026-01-01T00:00:00Z' });
+  fakeFacebook();
+  await postNext(config, quiet, read(REEL));
+  assert.equal((await postOfA(config)).status, 'processing');
+});
+
+test('a renamed video is not posted twice, and neither is one saved again', async () => {
+  const config = await setup();
+  const calls = fakeFacebook({ status: live });
+  await postNext(config, quiet, read(REEL));
+  const path = (name: string) => join(config.queueDir, name);
+  await utimes(path('a.mp4'), new Date(0), new Date(0));
+  await postNext(config, quiet, read(REEL));
+  assert.equal(calls.length, 3);
+
+  const renamed = await setup();
+  await postNext(renamed, quiet, read(REEL));
+  for (const ext of ['mp4', 'json']) {
+    await rename(join(renamed.queueDir, `a.${ext}`), join(renamed.queueDir, `b.${ext}`));
+  }
+  await postNext(renamed, quiet, read(REEL));
+  assert.equal(calls.length, 7);
+});
+
+test('YouTube clean-up keeps a video until Facebook has it', async () => {
+  const config = await setup();
+  const file = await fingerprint(join(config.queueDir, 'a.mp4'));
+  await saveState(config.queueDir, { 'a.mp4': { status: 'uploaded', videoId: 'yt', file } });
+  fakeFacebook({ status: live });
+
+  await uploadNext(config, quiet);
+  assert.ok((await readdir(config.queueDir)).includes('a.mp4'));
+  await postNext(config, quiet, read(REEL));
+  await uploadNext(config, quiet);
+  assert.ok((await readdir(config.queueDir)).includes('a.mp4'));
+  await postNext(config, quiet, read(REEL));
+  await uploadNext(config, quiet);
+  assert.ok(!(await readdir(config.queueDir)).includes('a.mp4'));
+});
+
+test('clean-up ignores Facebook when it is not connected or not wanted', async () => {
+  const item = (config: Config) => ({
+    name: 'a.mp4',
+    videoPath: join(config.queueDir, 'a.mp4'),
+    metaPath: join(config.queueDir, 'a.json'),
+    file: '1-1',
+  });
+  const offline = await setup({}, false);
+  assert.equal(await neededByFacebook(offline, item(offline)), null);
+  const unwanted = await setup({ facebook: false });
+  assert.equal(await neededByFacebook(unwanted, item(unwanted)), null);
+});

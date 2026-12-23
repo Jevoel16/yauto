@@ -18,6 +18,12 @@ By default Windows skips the task on battery, stops it when you unplug, and does
 Set-ScheduledTask -TaskName "Yauto upload" -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable)
 ```
 
+If you use Facebook, add a second task an hour later, and change its settings the same way:
+
+```powershell
+schtasks /Create /SC DAILY /ST 19:00 /TN "Yauto facebook" /TR "cmd /c cd /d C:\Users\Admin\Desktop\youtube-auto && npm start -- facebook >> facebook.log 2>&1"
+```
+
 Check the log or the queue whenever you like:
 
 ```powershell

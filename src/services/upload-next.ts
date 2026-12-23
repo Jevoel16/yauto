@@ -18,6 +18,7 @@ import {
   type QueueItem,
 } from '../queue/queue.ts';
 import { cleanUp } from './clean-up.ts';
+import { neededByFacebook } from './post-next.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
 
 type Log = (line: string) => void;
@@ -50,7 +51,8 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
     await apply(item, { type: 'INTERRUPTED' });
   }
   const getToken = () => getAccessToken(config);
-  await cleanUp({ queueDir: config.queueDir, items, state, apply, getToken, log });
+  const neededBy = (item: QueueItem) => neededByFacebook(config, item);
+  await cleanUp({ queueDir: config.queueDir, items, state, apply, getToken, neededBy, log });
 
   const { ready, problems } = await findReady(items, state);
   const item = ready[0];

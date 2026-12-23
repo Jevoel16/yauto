@@ -16,6 +16,7 @@ import {
 } from '../queue/queue.ts';
 import { formatRequirement, tierProgress, type TierProgress } from '../monetization/progress.ts';
 import { fetchChannelMetrics } from '../youtube/analytics.ts';
+import { describePosts } from './post-next.ts';
 
 type Log = (line: string) => void;
 
@@ -100,7 +101,13 @@ export async function showQueue(config: Config, log: Log): Promise<void> {
     log(`The queue is empty. Put videos and their .json files in ${config.queueDir}.`);
     return;
   }
-  for (const entry of entries) log(`${entry.name}: ${describeItem(entry)}`);
+  const onFacebook = await describePosts(config);
+  const items = await listItems(config.queueDir);
+  for (const entry of entries) {
+    log(`${entry.name}: ${describeItem(entry)}`);
+    const item = items.find((i) => i.name === entry.name);
+    if (onFacebook && item) log(`  Facebook: ${await onFacebook(item)}`);
+  }
 }
 
 export function retryItem(config: Config, name: string, log: Log): Promise<void> {

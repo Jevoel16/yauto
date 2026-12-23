@@ -1,6 +1,8 @@
 import { loadConfig } from './config.ts';
 import { AppError } from './errors.ts';
 import { runAuthFlow } from './auth/oauth.ts';
+import { connectFacebook } from './facebook/auth.ts';
+import { postNext, retryPost } from './services/post-next.ts';
 import { uploadNext } from './services/upload-next.ts';
 import { retryItem, showProgress, showQueue } from './services/report.ts';
 import { cutShort } from './services/cut-short.ts';
@@ -16,6 +18,9 @@ Commands:
   upload                     Upload the next video, and delete ones YouTube has processed
   queue                      List the queue and each video's status
   retry <video>              Put a video that failed 3 times back in the queue
+  facebook-auth              Connect your Facebook Page (once)
+  facebook                   Post the next video to your Facebook Page
+  facebook-retry <video>     Let a video that failed on Facebook be sent again
   status                     Show progress toward monetization
   shorts <video> <start> <end>
                              Cut a vertical Short (e.g. shorts ep1.mp4 1:20 2:05)`;
@@ -40,6 +45,13 @@ async function main(args: string[]): Promise<void> {
     case 'retry':
       if (!rest[0]) throw new AppError('Usage: retry <video file name>');
       return retryItem(config, rest[0], log);
+    case 'facebook-auth':
+      return connectFacebook(config, log);
+    case 'facebook':
+      return postNext(config, log);
+    case 'facebook-retry':
+      if (!rest[0]) throw new AppError('Usage: facebook-retry <video file name>');
+      return retryPost(config, rest[0], log);
     case 'dashboard':
       return startDashboard(config, log);
     case 'status':

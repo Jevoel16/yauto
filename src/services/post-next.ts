@@ -1,0 +1,201 @@
+import type { Config } from '../config.ts';
+import { AppError, RetryableError, TryLaterError } from '../errors.ts';
+import { loadLogin, requireKeys, type FacebookLogin } from '../facebook/auth.ts';
+import { postKind, readInfo, type VideoInfo } from '../facebook/format.ts';
+import { checkPost, publishReel, publishVideo, sendReel, sendVideo } from '../facebook/publish.ts';
+import { withQueueLock } from '../queue/lock.ts';
+import {
+  MAX_POST_ATTEMPTS,
+  canPost,
+  postTransition,
+  type PostEvent,
+  type PostState,
+} from '../queue/post-machine.ts';
+import { loadPosts, planPost, postOf, savePosts, type Posts } from '../queue/posts.ts';
+import { listItems, readMetadata, type QueueItem } from '../queue/queue.ts';
+
+type Log = (line: string) => void;
+type Apply = (item: QueueItem, event: PostEvent) => Promise<void>;
+type ReadInfo = (path: string) => Promise<VideoInfo>;
+
+const NOT_CONNECTED = 'Facebook isn’t connected yet. Run: npm run dev -- facebook-auth';
+const messageOf = (error: unknown) => (error as Error).message;
+
+// Posts the next queued video to the Facebook Page, and checks on the ones sent before.
+export function postNext(config: Config, log: Log, read: ReadInfo = readInfo): Promise<void> {
+  return withQueueLock(config.queueDir, () => postLocked(config, log, read));
+}
+
+async function postLocked(config: Config, log: Log, read: ReadInfo): Promise<void> {
+  const { appId } = requireKeys(config);
+  const login = await loadLogin(config);
+  if (!login) throw new AppError(NOT_CONNECTED);
+  const items = await listItems(config.queueDir);
+  const posts = await loadPosts(config.queueDir);
+  const apply: Apply = async (item, event) => {
+    posts[item.file] = { ...postTransition(postOf(posts, item), event), name: item.name };
+    await savePosts(config.queueDir, posts);
+  };
+
+  for (const item of items) await settle(login, item, posts, apply, log);
+
+  const item = await findNext(items, posts, log);
+  if (!item?.metaPath) {
+    log('Nothing to post to Facebook.');
+    return;
+  }
+  const { title, description } = await readMetadata(item.metaPath, new Date(0));
+  const text = { title, description };
+
+  await apply(item, { type: 'START' });
+  log(`Posting ${item.name} to ${login.pageName}...`);
+  let asked = false;
+  const askToPublish = async (videoId?: string) => {
+    await apply(item, { type: 'PUBLISH', ...(videoId !== undefined && { videoId }) });
+    asked = true;
+  };
+  try {
+    let videoId: string;
+    if (postKind(await read(item.videoPath)) === 'reel') {
+      videoId = await sendReel(login, item.videoPath);
+      await askToPublish(videoId);
+      await publishReel(login, videoId, text);
+    } else {
+      const handle = await sendVideo(login, appId, item.videoPath);
+      await askToPublish();
+      videoId = await publishVideo(login, handle, text);
+    }
+    await apply(item, { type: 'ACCEPTED', videoId });
+  } catch (error) {
+    await apply(item, toEvent(error, asked));
+    throw error;
+  }
+  log(`Facebook accepted ${item.name}. The next run checks that it went live.`);
+}
+
+function toEvent(error: unknown, asked: boolean): PostEvent {
+  if (asked && error instanceof RetryableError) return { type: 'NO_ANSWER' };
+  const type = error instanceof TryLaterError ? 'POSTPONED' : 'FAILED';
+  return { type, error: messageOf(error) };
+}
+
+// Finishes what an earlier run left open. A problem with one video never holds up the others.
+async function settle(
+  login: FacebookLogin,
+  item: QueueItem,
+  posts: Posts,
+  apply: Apply,
+  log: Log,
+): Promise<void> {
+  const stopped = postOf(posts, item);
+  // We hold the lock, so no other process can still be sending it.
+  if (stopped.status === 'sending') {
+    log(`${item.name} was interrupted last time. It will be sent again.`);
+    await apply(item, { type: 'FAILED', error: 'Sending was interrupted.' });
+  }
+  if (stopped.status === 'publishing') await apply(item, { type: 'NO_ANSWER' });
+
+  const state = postOf(posts, item);
+  if (state.status !== 'processing' && state.status !== 'unsure') return;
+  try {
+    const check = state.videoId ? await checkPost(login, state.videoId) : null;
+    if (check?.status === 'published') {
+      await apply(item, { type: 'CONFIRMED' });
+      log(`${item.name} is live on Facebook.`);
+    } else if (state.status === 'unsure') {
+      log(`${item.name}: ${describePost(state, item.name)}`);
+    } else if (check?.status === 'failed') {
+      await apply(item, { type: 'PROCESSING_FAILED', error: check.error });
+      log(`${item.name}: ${check.error}`);
+    } else if (check?.status === 'unknown') {
+      log(`Facebook doesn't say if ${item.name} is live. Check the Page, then delete it by hand.`);
+    } else log(`Facebook is still processing ${item.name}.`);
+  } catch (error) {
+    log(`Warning: couldn't check ${item.name}: ${messageOf(error)}`);
+  }
+}
+
+async function findNext(items: QueueItem[], posts: Posts, log: Log): Promise<QueueItem | null> {
+  for (const item of items) {
+    if (!canPost(postOf(posts, item))) continue;
+    try {
+      const plan = await planPost(item, posts);
+      if (plan.status === 'ready') return item;
+      log(`Skipped ${item.name}: ${plan.reason}.`);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      log(`Skipped ${item.name}. ${error.message}`);
+    }
+  }
+  return null;
+}
+
+export function retryPost(config: Config, name: string, log: Log): Promise<void> {
+  return withQueueLock(config.queueDir, async () => {
+    const item = (await listItems(config.queueDir)).find((i) => i.name === name);
+    if (!item) throw new AppError(`There is no ${name} in the queue folder.`);
+    const posts = await loadPosts(config.queueDir);
+    let state = postOf(posts, item);
+    // We hold the lock, so no other process can still be sending it.
+    if (state.status === 'sending') {
+      state = postTransition(state, { type: 'FAILED', error: 'Sending was interrupted.' });
+    } else if (state.status === 'publishing') {
+      state = postTransition(state, { type: 'NO_ANSWER' });
+    }
+    if (state.status !== 'failed' && state.status !== 'unsure') {
+      throw new AppError(`${name} is ${state.status} on Facebook, so there is nothing to retry.`);
+    }
+    posts[item.file] = { ...postTransition(state, { type: 'RESET' }), name };
+    await savePosts(config.queueDir, posts);
+    log(`${name} is waiting for Facebook again.`);
+  });
+}
+
+export function describePost(state: PostState, name: string): string {
+  switch (state.status) {
+    case 'waiting':
+      return 'waiting';
+    case 'sending':
+      return 'sending now, or interrupted and retried on the next run';
+    case 'publishing':
+      return 'publishing now, or interrupted';
+    case 'unsure':
+      return `may already be on the Page: Facebook never answered. Look there first. If it isn't, run: facebook-retry ${name}. If it is, delete the video from the queue folder.`;
+    case 'processing':
+      return 'sent, Facebook is processing it';
+    case 'posted':
+      return 'live';
+    case 'failed':
+      return state.attempts < MAX_POST_ATTEMPTS
+        ? `failed, retries next run: ${state.error}`
+        : `failed and is skipped: ${state.error} Fix it, then run: facebook-retry ${name}`;
+  }
+}
+
+// One line per video for the queue command. Null when Facebook isn't connected.
+export async function describePosts(
+  config: Config,
+): Promise<((item: QueueItem) => Promise<string>) | null> {
+  if (!(await loadLogin(config))) return null;
+  const posts = await loadPosts(config.queueDir);
+  return async (item) => {
+    const state = postOf(posts, item);
+    if (state.status !== 'waiting') return describePost(state, item.name);
+    try {
+      const plan = await planPost(item, posts);
+      return plan.status === 'ready' ? 'waiting' : `skipped: ${plan.reason}`;
+    } catch (error) {
+      return `skipped: ${messageOf(error)}`;
+    }
+  };
+}
+
+// Why a video YouTube has finished with must stay on disk, or null when Facebook doesn't need it.
+export async function neededByFacebook(config: Config, item: QueueItem): Promise<string | null> {
+  if (item.metaPath === null || !(await loadLogin(config))) return null;
+  const posts = await loadPosts(config.queueDir);
+  const state = postOf(posts, item);
+  if (state.status === 'posted') return null;
+  if (canPost(state) && (await planPost(item, posts)).status === 'never') return null;
+  return describePost(state, item.name);
+}

@@ -42,6 +42,42 @@ What must stay true:
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
 - The session is saved before any video bytes are sent. After a crash or a lost reply, the next try asks YouTube what it already has, then continues or takes the finished video's id. A duplicate is only possible if YouTube has dropped the session by then.
 
+## Facebook post
+
+Owner: `src/queue/post-machine.ts`. Stored in `<QUEUE_DIR>/facebook-state.json`, keyed by the video's size and modified time, so a renamed video keeps its entry. A video with no entry is `waiting`. It's separate from the queue item above, so a problem on one site never blocks the other.
+
+| State        | Data                   | Meaning                                          |
+| ------------ | ---------------------- | ------------------------------------------------ |
+| `waiting`    |                        | Not sent yet                                     |
+| `sending`    | `attempts`             | The file is on its way, nobody can see it        |
+| `publishing` | `attempts`, `videoId`? | Facebook was asked to make it public             |
+| `unsure`     | `videoId`?             | Facebook never answered, so the post may be live |
+| `processing` | `videoId`              | Accepted, not confirmed as live yet              |
+| `posted`     | `videoId`              | Live on the Page (final)                         |
+| `failed`     | `attempts`, `error`    | Refused or interrupted before it was published   |
+
+| From                      | Event                                  | To                       |
+| ------------------------- | -------------------------------------- | ------------------------ |
+| `waiting`                 | `START`                                | `sending` (attempts 1)   |
+| `failed`                  | `START` (attempts < 3)                 | `sending` (attempts + 1) |
+| `failed` or `unsure`      | `RESET` (`facebook-retry`)             | `waiting`                |
+| `sending`                 | `PUBLISH`                              | `publishing`             |
+| `sending` or `publishing` | `FAILED`                               | `failed`                 |
+| `sending` or `publishing` | `POSTPONED` (signed out or limited)    | `failed` (attempts - 1)  |
+| `publishing`              | `ACCEPTED`                             | `processing`             |
+| `publishing`              | `NO_ANSWER` (lost reply, interruption) | `unsure`                 |
+| `unsure` with a `videoId` | `CONFIRMED`                            | `posted`                 |
+| `processing`              | `CONFIRMED`                            | `posted`                 |
+| `processing`              | `PROCESSING_FAILED`                    | `failed` (attempts 3)    |
+
+Any other pair throws `InvalidPostTransitionError`.
+
+What must stay true:
+
+- `publishing` is saved before Facebook is asked to publish, so a crash can't lead to a second post.
+- Only `facebook-retry` sends an `unsure` video again.
+- While Facebook is connected, `uploaded → cleaned` on the queue item also needs `posted` here, unless the video isn't meant for Facebook.
+
 ## Dashboard panel load
 
 Owner: `public/machines.js` (`loadTransition`). One per panel: the schedule and the Partner Program numbers.

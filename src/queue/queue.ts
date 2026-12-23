@@ -20,6 +20,7 @@ export type QueueState = Record<string, Entry>;
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi']);
 const STATE_FILE = 'state.json';
+export const POSTS_FILE = 'facebook-state.json';
 
 export async function fingerprint(path: string): Promise<string> {
   const { size, mtimeMs } = await stat(path);
@@ -103,14 +104,14 @@ export async function saveState(queueDir: string, state: QueueState): Promise<vo
   await replaceFile(join(queueDir, STATE_FILE), JSON.stringify(state, null, 2));
 }
 
-export async function readMetadata(metaPath: string): Promise<VideoMetadata> {
+export async function readMetadata(metaPath: string, now?: Date): Promise<VideoMetadata> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(metaPath, 'utf8'));
   } catch {
     throw new AppError(`${metaPath} isn't valid JSON.`);
   }
-  const result = parseMetadata(raw);
+  const result = parseMetadata(raw, now);
   if (!result.ok) throw new AppError(`${metaPath} has problems:\n- ${result.errors.join('\n- ')}`);
   return result.value;
 }
@@ -131,9 +132,10 @@ export async function findReady(
     const { metaPath } = item;
     const current = stateOf(state, item);
     if (!canUpload(current)) continue;
-    // Its metadata file would be state.json, which belongs to the queue itself.
-    if (`${parse(item.name).name}.json`.toLowerCase() === STATE_FILE) {
-      problems.set(item.name, `Give ${item.name} another name. The queue uses ${STATE_FILE}.`);
+    // Its metadata file would be one the queue itself writes.
+    const metaName = `${parse(item.name).name}.json`.toLowerCase();
+    if (metaName === STATE_FILE || metaName === POSTS_FILE) {
+      problems.set(item.name, `Give ${item.name} another name. The queue uses ${metaName}.`);
       continue;
     }
     const changed = changedAfterUpload(state, item);

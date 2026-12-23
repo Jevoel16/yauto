@@ -15,6 +15,7 @@ test('fills in defaults for a minimal file', () => {
       categoryId: '1',
       privacy: 'public',
       madeForKids: false,
+      facebook: true,
     },
   });
 });
