@@ -1,6 +1,6 @@
 ---
 name: video
-description: Make a video of an exact length from a prompt with the local videogen CLI. Use when the user asks to make, create or render a video, intro, outro, promo, Short, Reel, explainer or animated clip, or to change the length or story of one made this way, in any project. Also when the user gives a story idea to animate. Writes the story and storyboard for approval first when the video tells one, then a TOML scene file with animated text and shapes, pixel art, voice-over, music or local footage, checks sample frames, renders an MP4 and reports its measured length. Not for editing on YouTube or for uploading.
+description: Make a video of an exact length from a prompt with the local videogen CLI. Use when the user asks to make, create or render a video, intro, outro, promo, Short, Reel, explainer or animated clip, or to change the length or story of one made this way, in any project. Also when the user gives a story idea to animate. Writes the story and storyboard for approval first when the video tells one, then a TOML scene file with animated text and shapes, pixel art, voice-over in English or Taglish, music or local footage, checks sample frames, renders an MP4 and reports its measured length. Also prepares a finished video for the user's yauto upload queue. Not for editing on YouTube.
 ---
 
 # Videos with videogen
@@ -50,7 +50,7 @@ English is the default. When the user asks for Taglish or Tagalog, or for anothe
 - Write it the way young Filipinos really talk, not as a word-for-word translation. Taglish keeps everyday English words (power, block, hero, team) and uses Tagalog for the feeling and the jokes. Names stay the same.
 - Change the narration, captions, speech bubbles and signs together, and show the new narration to the user before rendering.
 - Keep each version in its own files: `<name>-english`, `<name>-taglish`. The scenes, characters and total length stay the same. Speech lengths differ, so time the scenes again.
-- The Windows voices only speak English and mangle Tagalog. Say so, and use a recording or a voice that supports Filipino instead.
+- The Windows voices only speak English and mangle Tagalog. Say so, and use a recording or a voice that supports Filipino instead. Gemini lists Filipino as supported; put "natural Taglish, like a young Filipino YouTuber" in the style.
 
 ## Changing the length
 
@@ -62,9 +62,25 @@ If a length isn't a whole number of frames, videogen names the two nearest ones.
 
 - **Motion and depth:** use `typing` and `count` instead of one item per letter or number, `copies` with `turn` for rings and trails, `path` and `orbit` for curves, and `glow`, `shadow`, a large blurred circle and a slow `camera` push so scenes don't look flat. `examples/effects.toml` shows each one.
 - **Pixel art:** make sprites with the `sprite` skill, then use the `.toml` in a `sprite` item. Use one `pixel` value for the whole scene.
-- **Voice-over:** `videogen voices` lists the names. Speech runs at about 2.5 words a second. Start a line after its scene's transition.
+- **Voice-over:** use Gemini when the user has a key: `[narrator]` with `service = "gemini"`, a `name` and a `style`. Write the style like a note to an actor, for example "excited storyteller for a kids' superhero cartoon, quick, with little pauses before the jokes", and give sad or scary lines their own `style`. Lively voices: Puck, Laomedeia (upbeat), Fenrir (excitable), Sadachbia (lively). Run `videogen narrate <name>.toml` before `check`; time the scenes from the lengths `check` prints. If it says there is no key, give the user the steps in `docs/spec.md` and never ask for the key itself.
+  A recording works too: `file = "line-01.m4a"`. Windows voices (`videogen voices`) are the fallback: English only and flat, about 2.5 words a second. Start a line after its scene's transition.
+  For a new narrator, or the first Taglish video, make a sample of one or two lines and let the user hear it before doing all of them.
 - **Music:** only a file the user gives you, or one whose licence allows it. Never download copyrighted music.
 - **Realistic footage:** use clips already on disk with `[scenes.clip]`. videogen doesn't make AI footage. If the user wants some, `docs/footage-services.md` compares services. Never sign up, pay or ask for a key.
+
+## Sending a video to yauto
+
+yauto (`C:\Users\Admin\Desktop\youtube-auto`) uploads to the user's YouTube channel. It takes whatever is in its `queue` folder, in name order. Only do this when the user asks to send, queue or upload a video. Never run yauto's `upload` yourself.
+
+1. **Prepare next to the MP4**, with one shared name such as `001-the-empty-block`. Look in the queue folder for the next free number.
+   - `.json` with `title` (1 to 100 characters), `description`, `tags`, `thumbnail` and `privacy`. No other fields except `publishAt`, `categoryId` and `madeForKids`, and no `<` or `>` in the text.
+   - `.png` thumbnail, 1280x720 and under 2 MB: make a landscape scene file and use `videogen frame`.
+2. **Set `privacy` to `"private"`** unless the user chose otherwise. yauto's own default is public. `publishAt` (with a time zone) makes the video public at that time, so it can't be combined with private.
+3. **Ask about `madeForKids`** when the video could appeal to children. It's a legal statement, so the user decides. Don't guess.
+4. **Show the user** the title, description, tags, thumbnail, privacy and the made-for-kids choice, and ask in one question whether to copy it to the queue.
+5. **On their yes, copy** the `.png` and `.json` first and the `.mp4` last, so a run in between can't pick up half a set. Keep the originals: yauto deletes its copy after YouTube has finished. Then tell them to run `npm run dev -- queue` to check it and `npm run dev -- upload` to send it.
+
+Vertical videos up to 3 minutes become Shorts. Longer ones are normal videos. yauto can cut a Short from any video: `npm run dev -- shorts <video> <start> <end>`.
 
 ## If FFmpeg isn't found
 
