@@ -22,6 +22,8 @@ npm run dev -- facebook-auth
 
 If the account has several Pages, the command lists their ids. Set `FB_PAGE_ID` to the right one and run it again.
 
+Facebook sometimes lists no Pages at all, even with the right one ticked. Set `FB_PAGE_ID` then too, and the app asks for that Page directly. The id is on the Page under **About > Page transparency**.
+
 ## Post
 
 ```powershell

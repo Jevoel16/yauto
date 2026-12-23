@@ -35,7 +35,7 @@ export function choosePage(pages: Page[], wanted: string | undefined): Page {
   const list = pages.map((page) => `${page.name} (${page.id})`).join(', ');
   if (pages.length === 0) {
     throw new AppError(
-      'That token has no Pages. Pick your Page when Facebook asks which to allow.',
+      'Facebook listed no Pages for that token. Set FB_PAGE_ID to your Page ID and run facebook-auth again.',
     );
   }
   const page = wanted === undefined ? pages[0]! : pages.find((p) => p.id === wanted);
@@ -47,6 +47,17 @@ export function choosePage(pages: Page[], wanted: string | undefined): Page {
     throw new AppError(`Your account isn't allowed to post on ${page.name}.`);
   }
   return page;
+}
+
+// Facebook can leave a Page out of the list, but still hand it over when asked by id.
+async function withWantedPage(
+  pages: Page[],
+  wanted: string | undefined,
+  token: string,
+): Promise<Page[]> {
+  if (wanted === undefined || pages.some((page) => page.id === wanted)) return pages;
+  const url = `${GRAPH_URL}/${wanted}?fields=id,name,access_token`;
+  return [...pages, await graph<Page>('Opening your Page', url, token)];
 }
 
 async function extendToken(keys: FacebookKeys, shortToken: string) {
@@ -104,7 +115,7 @@ export async function connectFacebook(
     `${GRAPH_URL}/me/accounts?fields=id,name,access_token,tasks&limit=100`,
     token,
   );
-  const page = choosePage(pages.data, keys.pageId);
+  const page = choosePage(await withWantedPage(pages.data, keys.pageId, token), keys.pageId);
   const login: FacebookLogin = {
     pageId: page.id,
     pageName: page.name,

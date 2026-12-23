@@ -26,6 +26,7 @@ function facebookKeys(env: Env): FacebookKeys | undefined {
   if (!appId && !appSecret) return undefined;
   if (!appId || !appSecret) throw new AppError('Set both FB_APP_ID and FB_APP_SECRET, or neither.');
   if (!/^\d+$/.test(appId)) throw new AppError('FB_APP_ID must be a number.');
+  if (pageId && !/^\d+$/.test(pageId)) throw new AppError('FB_PAGE_ID must be a number.');
   return { appId, appSecret, ...(pageId && { pageId }) };
 }
 

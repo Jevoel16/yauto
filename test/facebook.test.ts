@@ -31,9 +31,9 @@ test('asks which Page to use when there are several', () => {
   assert.throws(() => choosePage([{ ...page, tasks: ['ANALYZE'] }], undefined), /isn't allowed/);
 });
 
-async function connect(granted: string[]) {
+async function connect(granted: string[], pageId?: string) {
   const dir = await mkdtemp(join(tmpdir(), 'yt-fbauth-'));
-  const facebook = { appId: '1', appSecret: 'hush' };
+  const facebook = { appId: '1', appSecret: 'hush', ...(pageId && { pageId }) };
   const tokenPath = join(dir, 'youtube.json');
   const config = { clientId: '', clientSecret: '', port: 1, queueDir: dir, tokenPath, facebook };
   mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
@@ -46,7 +46,9 @@ async function connect(granted: string[]) {
         data: granted.map((permission) => ({ permission, status: 'granted' })),
       });
     }
-    return Response.json({ data: [page] });
+    if (url.includes(`/${page.id}?`)) return Response.json({ ...page, tasks: undefined });
+    // With a Page id set, act like the accounts where Facebook leaves the Page out.
+    return Response.json({ data: pageId ? [] : [page] });
   });
   const lines: string[] = [];
   const done = connectFacebook(
@@ -64,6 +66,13 @@ test('saves the Page token and never prints a secret', async () => {
   assert.equal(saved.pageToken, 'page');
   assert.equal(saved.userToken, 'long');
   assert.doesNotMatch(lines.join('\n'), /hush|short|long/);
+});
+
+test('finds the Page by its id when Facebook leaves it out of the list', async () => {
+  const { config, done } = await connect(PERMISSIONS, page.id);
+  await done;
+  const saved = JSON.parse(await readFile(loginPath(config), 'utf8')) as Record<string, unknown>;
+  assert.equal(saved.pageToken, 'page');
 });
 
 test('names the missing permission and saves nothing', async () => {
