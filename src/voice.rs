@@ -7,6 +7,7 @@ use crate::timeline::show_seconds;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const SPEAK: &str = include_str!("speak.ps1");
 const GEMINI: &str = include_str!("gemini.ps1");
@@ -181,8 +182,35 @@ pub fn narrate(video: &Video) -> Result<(), String> {
     Ok(())
 }
 
+/// Asks again when Gemini says how many seconds to wait, which is how the free tier paces requests.
 fn gemini(voice: &str, style: &str, text: &str, saved: &Path) -> Result<(), String> {
-    let reply = run(GEMINI, &format!("{GEMINI_URL}\n{voice}\n{style}\n{text}"))?;
+    const TRIES: u32 = 6;
+    let input = format!("{GEMINI_URL}\n{voice}\n{style}\n{text}");
+    let mut reply = run(GEMINI, &input)?;
+    for _ in 1..TRIES {
+        let Some(seconds) = wait_hint(&reply.errors).filter(|_| reply.code == Some(5)) else {
+            break;
+        };
+        println!("  waiting {seconds} s for the per-minute limit");
+        std::thread::sleep(Duration::from_secs(seconds));
+        reply = run(GEMINI, &input)?;
+    }
+    save(reply, saved)
+}
+
+/// Seconds to wait after a short limit. A daily limit gives `None`, because waiting won't help.
+fn wait_hint(error: &str) -> Option<u64> {
+    let detail = error.strip_prefix("429 ")?;
+    if detail.contains("per day") {
+        return None;
+    }
+    let after = detail.split("retry in ").nth(1)?;
+    let digits = after.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let seconds: f64 = after[..digits].parse().ok()?;
+    (after[digits..].starts_with('s') && seconds <= 120.0).then(|| seconds.ceil() as u64 + 1)
+}
+
+fn save(reply: Reply, saved: &Path) -> Result<(), String> {
     match reply.code {
         Some(0) if reply.bytes.starts_with(b"RIFF") => {}
         Some(0) => return Err("Gemini sent something that isn't a WAV file".into()),
@@ -263,6 +291,19 @@ mod tests {
         );
         assert!(explain("403 bad key").starts_with("Gemini refused the key"));
         assert!(explain("0 no such host").starts_with("Gemini couldn't be reached"));
+    }
+
+    #[test]
+    fn waits_only_for_short_limits() {
+        let minute = "429 Rate limit exceeded (limit: 3 requests per minute). Please retry in 46.2s or upgrade";
+        assert_eq!(wait_hint(minute), Some(48));
+        assert_eq!(
+            wait_hint("429 limit: 50 requests per day. Please retry in 30s"),
+            None
+        );
+        assert_eq!(wait_hint("429 Please retry in 3600s"), None);
+        assert_eq!(wait_hint("429 Please retry in 2h"), None);
+        assert_eq!(wait_hint("403 Please retry in 2s"), None);
     }
 
     #[test]
