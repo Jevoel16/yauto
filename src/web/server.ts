@@ -96,18 +96,19 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 export function createDashboard(config: Config, log: Log): Server {
-  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+  async function route(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const key = `${req.method} ${path}`;
 
     if (req.method === 'GET' && STATIC[path]) {
       const [file, type] = STATIC[path];
+      // Read before the headers go out, so a missing file can still become an error response.
+      const body = await readFile(join(PUBLIC_DIR, file));
       res.writeHead(200, {
         ...SECURITY_HEADERS,
         'Content-Type': type,
         'Cache-Control': 'no-cache',
       });
-      res.end(await readFile(join(PUBLIC_DIR, file)));
+      res.end(body);
       return;
     }
 
@@ -141,13 +142,16 @@ export function createDashboard(config: Config, log: Log): Server {
   }
 
   return createServer((req, res) => {
+    // The same path is checked and routed, so "//x/api/progress" can't pass as something else.
+    const path = URL.parse(req.url ?? '/', 'http://localhost')?.pathname;
+    if (path === undefined) return sendJson(res, 400, { error: 'Bad path.' });
     const refused = checkRequest(
       {
         method: req.method ?? '',
         host: req.headers.host,
         origin: req.headers.origin,
         contentType: req.headers['content-type'],
-        path: req.url ?? '/',
+        path,
         site: req.headers['sec-fetch-site']?.toString(),
       },
       req.socket.localPort ?? config.port,
@@ -155,7 +159,7 @@ export function createDashboard(config: Config, log: Log): Server {
     if (refused) return sendJson(res, 403, { error: refused });
 
     // The one place request errors are turned into a response: { error: message }.
-    route(req, res).catch((error: unknown) => {
+    route(req, res, path).catch((error: unknown) => {
       if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
       if (error instanceof ConflictError) return sendJson(res, 409, { error: error.message });
       if (error instanceof AppError) return sendJson(res, 400, { error: error.message });

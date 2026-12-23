@@ -1,6 +1,7 @@
 import { afterEach, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -75,10 +76,10 @@ async function start(files: Record<string, string> = {}) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   close = () => server.close();
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = (path: string, body?: unknown) =>
+  const call = (path: string, body?: unknown, headers = {}) =>
     realFetch(base + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { origin: base, 'content-type': 'application/json' },
+      headers: { origin: base, 'content-type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   return { config, call };
@@ -101,6 +102,30 @@ test('the page and its scripts are served with a CSP; other paths are 404', asyn
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy') ?? '', /default-src 'self'/);
   assert.equal((await call('/../package.json')).status, 404);
+});
+
+test('a doubled slash does not get another site past the check', async () => {
+  const { call } = await start();
+  const fetchMock = mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const foreign = { 'sec-fetch-site': 'cross-site' };
+  assert.equal((await call('//x/api/progress', undefined, foreign)).status, 403);
+  assert.equal((await call('//')).status, 400);
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('a missing page file gives a 500 and the dashboard keeps running', async () => {
+  const { call } = await start();
+  const readFile = mock.method(fs, 'readFile', async () => {
+    throw new Error('ENOENT');
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await call('/styles.css')).status, 500);
+  } finally {
+    readFile.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal((await call('/styles.css')).status, 200);
 });
 
 test('retrying a video that has not failed returns the error shape', async () => {
