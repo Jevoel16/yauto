@@ -16,17 +16,17 @@ The app takes care of uploading. Growing the channel depends on the videos. Thes
 - **Inauthentic content**: mass-produced or templated videos that barely change from one upload to the next.
 - Channels with active copyright strikes.
 
-## Anime formats that work
+## Formats for short animated videos
 
-- Episode or season recaps in my own words, with short clips.
-- Rankings ("top 10 fights of 2026") where the commentary is the point.
-- Reviews and "should you watch it" videos.
-- News and season previews.
+- One complete story with its own characters, told in under 3 minutes so it counts as a Short.
+- A longer story cut into parts, where each part ends on an open question.
+- A series that keeps the same world and characters, so viewers have a reason to come back.
+- How a video was made: the scene file next to the finished frame.
 
-Keep clips short, talk over them, and add something the original doesn't have. Content ID can still claim a clip; a claim isn't a strike, but it moves the ad money to the rights holder.
+Open on the problem, not on a title card. Give every video its own story, scenes and music: changing only the names in a template is what "inauthentic content" means. Use only music, sounds and footage I made or have a license for.
 
 ## A schedule one person can keep
 
-- One long video a week (8 to 15 minutes).
-- One Short a day, cut from that week's video with `shorts`.
+- One new story a week.
+- The rest of the week: its parts, or Shorts cut from it with `shorts`.
 - Queue a week at a time, and let the daily task upload them.

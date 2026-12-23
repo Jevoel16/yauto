@@ -18,7 +18,7 @@
 
 ## About
 
-I make anime recap and ranking videos for my channel. I built this so I can record a week of videos in one go, drop them in a folder and have them go out one a day without opening YouTube Studio. It also tells me how far the channel is from the Partner Program thresholds. It only uploads videos I made: see [docs/growth.md](docs/growth.md) for why reuploads don't work. Design choices are in [docs/decisions.md](docs/decisions.md).
+I make short animated stories for my channel. I built this so I can make a week of videos in one go, drop them in a folder and have them go out one a day without opening YouTube Studio. It also tells me how far the channel is from the Partner Program thresholds. It only uploads videos I made: see [docs/growth.md](docs/growth.md) for why reuploads don't work. Design choices are in [docs/decisions.md](docs/decisions.md).
 
 ## Features
 
@@ -92,17 +92,17 @@ Put a video and a `.json` file with the same name in the queue folder. Files upl
 
 ```
 queue/
-  001-frieren-recap.mp4
-  001-frieren-recap.json
-  001-frieren-recap.png
+  001-the-empty-block.mp4
+  001-the-empty-block.json
+  001-the-empty-block.png
 ```
 
 ```json
 {
-  "title": "Frieren season 2 recap in 12 minutes",
-  "description": "Everything you need before episode 1.",
-  "tags": ["anime", "frieren", "recap"],
-  "thumbnail": "001-frieren-recap.png",
+  "title": "The boy born without a power",
+  "description": "In Brickhaven, everybody gets a power at ten. Milo didn't.",
+  "tags": ["animation", "short story", "superhero"],
+  "thumbnail": "001-the-empty-block.png",
   "publishAt": "2026-12-10T18:00:00+08:00"
 }
 ```
@@ -114,7 +114,7 @@ npm run dev -- dashboard
 npm run dev -- upload
 npm run dev -- queue
 npm run dev -- status
-npm run dev -- shorts videos\frieren-recap.mp4 1:20 2:05
+npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
 ```
 
 `dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
