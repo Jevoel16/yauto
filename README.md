@@ -28,11 +28,12 @@ I make short animated stories for my channel. I built this so I can make a week 
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
 - A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against both monetization tiers, with buttons to upload the next video and retry a stuck one.
+- Posts the same videos to a Facebook Page, as reels when they are short enough ([docs/facebook.md](docs/facebook.md)).
 - Runs daily from Windows Task Scheduler.
 
 ## Tech Stack
 
-Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v3 · YouTube Analytics API v2 · Rust 1.100.0 for the video maker
+Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v3 · YouTube Analytics API v2 · Meta Graph API v27.0 · Rust 1.100.0 for the video maker
 
 ## Architecture
 
@@ -48,6 +49,7 @@ flowchart LR
   Services --> Queue[(queue folder + state.json)]
   Services --> Auth[auth/oauth.ts]
   Services --> YT[YouTube Data + Analytics APIs]
+  Services --> FB[Facebook Graph API]
   Services --> FF[ffmpeg]
 ```
 
@@ -81,6 +83,9 @@ Set the variables in `.env`, using `.env.example` as the template.
 | `PORT`             | no       | `5317`                              | Local port for sign-in and the dashboard |
 | `QUEUE_DIR`        | no       | `queue`                             | Folder with the videos to upload         |
 | `TOKEN_PATH`       | no       | `%LOCALAPPDATA%\yauto\youtube.json` | Where the sign-in token is saved         |
+| `FB_APP_ID`        | no       |                                     | Meta app ID, only for Facebook           |
+| `FB_APP_SECRET`    | no       |                                     | Meta app secret, only for Facebook       |
+| `FB_PAGE_ID`       | no       |                                     | Which Page to use, if you manage several |
 
 </details>
 
@@ -112,6 +117,7 @@ Then:
 ```powershell
 npm run dev -- dashboard
 npm run dev -- upload
+npm run dev -- facebook
 npm run dev -- queue
 npm run dev -- status
 npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
@@ -119,7 +125,7 @@ npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
 
 `dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
 
-Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
+Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`), `facebook` (default `true`; `false` keeps the video off the Facebook Page). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
 
 <details>
 <summary>Scripts</summary>
@@ -139,13 +145,13 @@ Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), 
 <details>
 <summary>Project structure</summary>
 
-| Folder    | What's in it                                                     |
-| --------- | ---------------------------------------------------------------- |
-| `video/`  | videogen, the Rust program that makes the videos                 |
-| `src/`    | CLI, dashboard server, services, queue, YouTube and auth modules |
-| `public/` | Dashboard page: HTML, CSS and browser JavaScript                 |
-| `test/`   | `node:test` tests                                                |
-| `docs/`   | Setup, scheduling, decisions and growth notes                    |
+| Folder    | What's in it                                                               |
+| --------- | -------------------------------------------------------------------------- |
+| `video/`  | videogen, the Rust program that makes the videos                           |
+| `src/`    | CLI, dashboard server, services, queue, YouTube, Facebook and auth modules |
+| `public/` | Dashboard page: HTML, CSS and browser JavaScript                           |
+| `test/`   | `node:test` tests                                                          |
+| `docs/`   | Setup, scheduling, decisions and growth notes                              |
 
 </details>
 
