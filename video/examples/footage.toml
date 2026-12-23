@@ -1,0 +1,62 @@
+# 9 seconds built around a 3-second clip: trimmed, looped, then frozen.
+# Swap assets/clip.mp4 for any video file, from a phone or from an AI video service.
+size = "landscape"
+fps = 30
+duration = 9
+
+[[scenes]]
+name = "trim"
+duration = 2.5
+
+[scenes.clip]
+file = "assets/clip.mp4"
+start = 0.5
+end = 3
+
+[[scenes.items]]
+type = "text"
+text = "Trimmed to 2.5 s"
+at = ["6%", "88%"]
+anchor = "left"
+font_size = "9%"
+fade_in = 0.3
+
+[[scenes]]
+name = "loop"
+duration = 4
+background = "#0f241d"
+transition = { type = "fade", duration = 0.5 }
+
+[scenes.clip]
+file = "assets/clip.mp4"
+short = "loop"
+fit = "contain"
+
+[[scenes.items]]
+type = "text"
+text = "Looped\nto 4 s"
+align = "left"
+at = ["1%", "88%"]
+anchor = "left"
+font_size = "5%"
+start = 0.5
+fade_in = 0.3
+
+[[scenes]]
+name = "freeze"
+duration = 3.5
+transition = { type = "wipe-right", duration = 0.5 }
+
+[scenes.clip]
+file = "assets/clip.mp4"
+start = 1.5
+short = "freeze"
+
+[[scenes.items]]
+type = "text"
+text = "Frozen on its last frame"
+at = ["6%", "88%"]
+anchor = "left"
+font_size = "9%"
+start = 0.6
+fade_in = 0.3

@@ -1,0 +1,29 @@
+# 16x16 ground tile that repeats left to right.
+size = [16, 16]
+
+[palette]
+"l" = "#a7f070"
+"g" = "#38b764"
+"d" = "#257179"
+"b" = "#5d3a2e"
+"n" = "#73464c"
+
+[[frames]]
+rows = """
+llgllllgllgllllg
+gglggglgglggglgg
+gggggggggggggggg
+gdggggdgggdggggd
+ddgddgddgdddgddd
+bddbddbddbbddbbd
+bbbbbnbbbbbbbbbb
+bbbbbbbbbbbnbbbb
+bnbbbbbbbbbbbbbb
+bbbbbbbnbbbbbbnb
+bbbbbbbbbbbbbbbb
+bbbnbbbbbbnbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbnbbbbbbbbb
+nbbbbbbbbbbbnbbb
+bbbbbbbbbbbbbbbb
+"""

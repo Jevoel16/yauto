@@ -1,0 +1,84 @@
+# 12.5 seconds that mix everything: shapes, pixel art, footage, voice and music.
+size = "landscape"
+fps = 30
+duration = 12.5
+background = "#0f241d"
+
+[narrator]
+service = "windows"   # speaks without any setup. Leave this out for Kokoro
+
+[audio]
+file = "assets/tune.ogg"
+volume = 0.6
+fade_out = 1.5
+
+[[scenes]]
+name = "title"
+duration = 4
+
+[scenes.voice]
+text = "This video was written as a text file."
+start = 0.6
+
+[[scenes.items]]
+type = "text"
+text = "Written as text"
+at = ["8%", "46%"]
+anchor = "left"
+font_size = "15%"
+colour = "#f4ead5"
+fade_in = 0.5
+
+[[scenes.items]]
+type = "rect"
+size = ["30%", 10]
+at = ["8.4%", "60%"]
+anchor = "left"
+colour = "#e9a03b"
+scale = [0, 1]
+moves = [{ start = 0.5, end = 1.4, to = { scale = 1 } }]
+
+[[scenes]]
+name = "footage and pixels"
+duration = 5
+transition = { type = "slide-left", duration = 0.5 }
+
+[scenes.clip]
+file = "assets/clip.mp4"
+short = "loop"
+
+[scenes.voice]
+text = "It can mix pixel art with footage from my own disk."
+start = 0.7
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/grass.toml"
+pixel = 20
+tile = [6, 1]
+anchor = "top-left"
+at = [0, 920]
+
+[[scenes.items]]
+type = "sprite"
+file = "assets/knight.toml"
+pixel = 20
+anchor = "bottom"
+at = [-120, 920]
+moves = [{ start = 0, end = 5, ease = "linear", to = { at = [1700, 920] } }]
+
+[[scenes]]
+name = "length"
+transition = { type = "black", duration = 0.5 }
+
+[scenes.voice]
+text = "And it ends exactly on time."
+start = 0.7
+
+[[scenes.items]]
+type = "text"
+text = "12.5 seconds"
+at = ["50%", "47%"]
+font_size = "16%"
+colour = "#f4ead5"
+fade_in = 0.5

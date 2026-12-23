@@ -1,0 +1,54 @@
+# Knight, 2-frame walk cycle.
+size = [12, 16]
+fps = 6
+
+[palette]
+"." = "transparent"
+"k" = "#1a1c2c"
+"s" = "#94b0c2"
+"S" = "#566c86"
+"v" = "#333c57"
+"p" = "#b13e53"
+"b" = "#73464c"
+
+[[frames]]
+name = "walk-1"
+rows = """
+.....pp.....
+....ppp.....
+....kkkkk...
+...kssssSk..
+...kskvvSk..
+...kssssSk..
+....kkkkk...
+...kssssSk..
+..ksssssSSk.
+..kskssSkSk.
+..kskssSkSk.
+...kssssSk..
+...kSk.kSk..
+..kSk...kSk.
+..kbk...kbk.
+..kkk...kkk.
+"""
+
+[[frames]]
+name = "walk-2"
+rows = """
+............
+.....pp.....
+....ppp.....
+....kkkkk...
+...kssssSk..
+...kskvvSk..
+...kssssSk..
+....kkkkk...
+...kssssSk..
+..ksssssSSk.
+..kskssSkSk.
+..kskssSkSk.
+...kssssSk..
+....kSkSk...
+....kbkbk...
+....kkkkk...
+"""

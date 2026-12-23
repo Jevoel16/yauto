@@ -1,0 +1,118 @@
+# 10-second animated intro: text, shapes, moves and two transitions.
+# Scenes add up to 11 s; the two 0.5 s transitions overlap, so the video is 10 s.
+size = "landscape"
+fps = 30
+duration = 10
+background = ["#0f241d", "#1b3b2f"]
+
+[[scenes]]
+name = "title"
+duration = 3.5
+
+[[scenes.items]]
+type = "circle"
+at = ["84%", "120%"]
+radius = "46%"
+colour = "#2d6a4f"
+moves = [{ start = 0, end = 3.5, ease = "out", to = { at = ["78%", "88%"] } }]
+
+[[scenes.items]]
+type = "text"
+text = "videogen"
+at = ["10%", "49%"]
+anchor = "bottom-left"
+font_size = "19%"
+colour = "#f4ead5"
+fade_in = 0.5
+moves = [{ start = 0, end = 0.8, ease = "out", to = { at = ["10%", "46%"] } }]
+
+[[scenes.items]]
+type = "rect"
+size = ["34%", 10]
+at = ["10.6%", "50%"]
+anchor = "left"
+colour = "#e9a03b"
+scale = [0, 1]
+moves = [{ start = 0.5, end = 1.4, to = { scale = 1 } }]
+
+[[scenes.items]]
+type = "text"
+text = "Video from a text file"
+at = ["10.4%", "60%"]
+anchor = "left"
+font_size = "6%"
+colour = "#b9d3c2"
+start = 1
+fade_in = 0.6
+
+[[scenes]]
+name = "shapes"
+duration = 4
+background = "#f4ead5"
+transition = { type = "slide-left", duration = 0.5 }
+
+[[scenes.items]]
+type = "text"
+text = "Text, shapes and images.\nEach one moves, fades\nand eases on its own."
+at = ["10%", "50%"]
+anchor = "left"
+align = "left"
+font_size = "7%"
+colour = "#1b3b2f"
+start = 0.4
+fade_in = 0.5
+
+[[scenes.items]]
+type = "rect"
+size = [260, 260]
+radius = 36
+at = ["76%", "38%"]
+colour = "#d9583b"
+scale = 0
+moves = [
+  { start = 0.7, end = 1.4, ease = "back", to = { scale = 1 } },
+  { start = 1.8, end = 3.2, to = { rotate = 90, at = ["71%", "38%"] } },
+]
+
+[[scenes.items]]
+type = "circle"
+radius = 120
+at = ["80%", "66%"]
+colour = "#2d6a4f"
+scale = 0
+moves = [
+  { start = 1.0, end = 1.7, ease = "back", to = { scale = 1 } },
+  { start = 1.8, end = 3.2, to = { at = ["86%", "52%"] } },
+]
+
+[[scenes]]
+name = "length"
+duration = 3.5
+transition = { type = "fade", duration = 0.5 }
+
+[[scenes.items]]
+type = "text"
+text = "300 frames, exactly 10 seconds"
+at = ["50%", "44%"]
+font_size = "8%"
+colour = "#f4ead5"
+start = 0.3
+fade_in = 0.5
+
+[[scenes.items]]
+type = "rect"
+size = ["60%", 16]
+radius = 8
+at = ["20%", "58%"]
+anchor = "left"
+colour = "#2d6a4f"
+
+[[scenes.items]]
+type = "rect"
+size = ["60%", 16]
+radius = 8
+at = ["20%", "58%"]
+anchor = "left"
+colour = "#e9a03b"
+scale = [0, 1]
+moves = [{ start = 0.5, end = 3.4, ease = "linear", to = { scale = 1 } }]

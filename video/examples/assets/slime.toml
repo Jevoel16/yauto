@@ -1,0 +1,42 @@
+# Green slime, 2-frame idle bounce. Rows hold the left half; symmetry mirrors it.
+size = [12, 10]
+symmetry = "horizontal"
+fps = 4
+
+[palette]
+"." = "transparent"
+"k" = "#1a1c2c"
+"g" = "#38b764"
+"l" = "#a7f070"
+"d" = "#257179"
+"w" = "#f4f4f4"
+
+[[frames]]
+name = "idle"
+rows = """
+......
+....kk
+...kgg
+..kglg
+.kglgg
+.kgwkg
+kggwkg
+kggggg
+kddggg
+.kkkkk
+"""
+
+[[frames]]
+name = "squash"
+rows = """
+......
+......
+....kk
+..kkgg
+.kglgg
+kggwkg
+kggwkg
+kggggg
+kddggg
+.kkkkk
+"""
