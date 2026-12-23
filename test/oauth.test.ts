@@ -1,10 +1,11 @@
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RetryableError, TryLaterError } from '../src/errors.ts';
 import {
   SCOPES,
   buildAuthUrl,
@@ -81,6 +82,48 @@ test('sign-in ignores callbacks without our state, then saves the token', async 
   assert.deepEqual(await readdir(dir), ['token.json']);
   assert.match(await readFile(config.tokenPath, 'utf8'), /"refreshToken":"r"/);
   assert.equal(await getAccessToken(config), 'a');
+});
+
+test('a request with a broken path does not stop the sign-in', async () => {
+  const { config, result, answer, state } = await signIn(tokenReply);
+  // A raw socket, because fetch would clean the path up.
+  const reply = await new Promise<string>((resolve) => {
+    const socket = connect(config.port, '127.0.0.1', () =>
+      socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'),
+    );
+    socket.once('data', (data) => resolve(String(data)));
+  });
+  assert.match(reply, /404/);
+  await answer({ code: 'c', state });
+  assert.equal(await result, 'signed in');
+});
+
+async function expiredToken() {
+  const dir = await mkdtemp(join(tmpdir(), 'yt-token-'));
+  const tokenPath = join(dir, 'token.json');
+  await writeFile(tokenPath, JSON.stringify({ accessToken: 'a', refreshToken: 'r', expiresAt: 0 }));
+  return {
+    dir,
+    config: { clientId: 'id', clientSecret: 's', port: 5317, queueDir: dir, tokenPath },
+  };
+}
+
+test('several refreshes at once all succeed and leave one file', async () => {
+  const { dir, config } = await expiredToken();
+  mock.method(globalThis, 'fetch', tokenReply);
+  await Promise.all(Array.from({ length: 5 }, () => getAccessToken(config)));
+  assert.deepEqual(await readdir(dir), ['token.json']);
+});
+
+test('a refresh is worth retrying after a server error, but not after a revoked sign-in', async () => {
+  const { config } = await expiredToken();
+  mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 503 }));
+  await assert.rejects(getAccessToken(config), RetryableError);
+  mock.restoreAll();
+  mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: 'invalid_grant' }, { status: 400 }),
+  );
+  await assert.rejects(getAccessToken(config), TryLaterError);
 });
 
 test('sign-in stops when Google says it was cancelled', async () => {

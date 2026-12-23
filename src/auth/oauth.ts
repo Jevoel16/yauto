@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Config } from '../config.ts';
-import { AppError } from '../errors.ts';
+import { AppError, RetryableError, TryLaterError } from '../errors.ts';
 import { replaceFile } from '../files.ts';
 import { request } from '../http.ts';
 
@@ -59,10 +59,11 @@ export function buildAuthUrl(params: {
 function waitForCode(port: number, expectedState: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
-      const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
-      const code = url.searchParams.get('code');
-      const state = url.searchParams.get('state');
-      const denied = url.searchParams.get('error');
+      // Null for a path like "//", which any website can send here.
+      const query = URL.parse(req.url ?? '/', `http://127.0.0.1:${port}`)?.searchParams;
+      const code = query?.get('code');
+      const state = query?.get('state');
+      const denied = query?.get('error');
       if (!code && !denied) {
         res.writeHead(404).end();
         return;
@@ -110,9 +111,12 @@ async function requestToken(body: Record<string, string>): Promise<TokenResponse
   if (!res.ok) {
     const details = (await res.json().catch(() => ({}))) as { error?: string };
     if (details.error === 'invalid_grant') {
-      throw new AppError('Your YouTube sign-in expired or was revoked. Run auth again.');
+      throw new TryLaterError('Your YouTube sign-in expired or was revoked. Run auth again.');
     }
-    throw new AppError(`Google rejected the token request (${res.status} ${details.error ?? ''}).`);
+    const message = `Google rejected the token request (${res.status} ${details.error ?? ''}).`;
+    throw res.status >= 500 || res.status === 429
+      ? new RetryableError(message)
+      : new AppError(message);
   }
   return (await res.json()) as TokenResponse;
 }
