@@ -1,0 +1,6 @@
+/target
+/out
+.claude/
+CLAUDE.md
+.env*
+!.env.example
