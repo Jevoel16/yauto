@@ -31,6 +31,7 @@ If a length isn't a whole number of frames, videogen names the two nearest ones.
 
 ## Making parts
 
+- **Motion and depth:** use `typing` and `count` instead of one item per letter or number, `copies` with `turn` for rings and trails, `path` and `orbit` for curves, and `glow`, `shadow`, a large blurred circle and a slow `camera` push so scenes don't look flat. `examples/effects.toml` shows each one.
 - **Pixel art:** make sprites with the `sprite` skill, then use the `.toml` in a `sprite` item. Use one `pixel` value for the whole scene.
 - **Voice-over:** `videogen voices` lists the names. Speech runs at about 2.5 words a second. Start a line after its scene's transition.
 - **Music:** only a file the user gives you, or one whose licence allows it. Never download copyrighted music.
