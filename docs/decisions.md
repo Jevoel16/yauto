@@ -62,6 +62,12 @@
 - Choice: a `clip` scene takes any file, and FFmpeg resamples it to the video's size and fps. A service's output works without videogen knowing the service.
 - Trade-off: making the clip is a manual step until one service is chosen. See [footage-services.md](footage-services.md).
 
+## Gemini lines are made by a separate command
+- Problem: Windows voices sound flat and can't speak Filipino. A natural voice needs an online service, and a render shouldn't depend on one.
+- Options: call the service while rendering, bundle a local voice model, or make the lines beforehand.
+- Choice: `videogen narrate` makes the lines and saves them under a name built from the voice, style and words. Rendering reads the files. It runs through PowerShell like the Windows voices, so it needs no web crate, and the key is read from the user's settings and never printed.
+- Trade-off: one more step, and the text goes to Google. No local model with good Filipino turned up.
+
 ## videogen reads sprite specs itself
 - Problem: sprites are made with spritegen, as TOML.
 - Options: depend on the spritegen crate, run `spritegen.exe`, or read the format here.

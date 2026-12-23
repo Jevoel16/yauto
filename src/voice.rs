@@ -1,13 +1,16 @@
-//! Speech from the voices built into Windows, through PowerShell and System.Speech.
+//! Speech: Windows voices, recordings, and lines made by Gemini. PowerShell runs the first and last.
 
 use crate::audio::{RATE, Speech};
-use crate::scene::{Video, Voice};
+use crate::ffmpeg::{self, Reader};
+use crate::scene::{Speaker, Video};
 use crate::timeline::show_seconds;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SPEAK: &str = include_str!("speak.ps1");
+const GEMINI: &str = include_str!("gemini.ps1");
+const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const LIST: &str = "Add-Type -AssemblyName System.Speech; \
     (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | \
     Where-Object { $_.Enabled } | \
@@ -21,7 +24,15 @@ pub fn speak_all(video: &Video) -> Result<Vec<Speech>, String> {
     for scene in &video.scenes {
         let Some(voice) = &scene.voice else { continue };
         let fail = |e: String| format!("{}, voice: {e}", scene.label);
-        let samples = speak(voice).map_err(fail)?;
+        let samples = match &voice.speaker {
+            Speaker::Windows { name, rate } => windows(name, *rate, &voice.text),
+            Speaker::Recording(file) => recording(file),
+            Speaker::Gemini { saved, .. } if !saved.is_file() => Err(
+                "this line hasn't been made yet. Run `videogen narrate` on the scene file".into(),
+            ),
+            Speaker::Gemini { saved, .. } => recording(saved),
+        }
+        .map_err(fail)?;
         let length = samples.len() as f64 / f64::from(RATE);
         let whole = scene.slot.frames as f64 / f64::from(video.fps);
         fits(length, voice.start, whole).map_err(fail)?;
@@ -53,7 +64,7 @@ fn fits(speech: f64, start: f64, scene: f64) -> Result<(), String> {
     };
     Err(format!(
         "the speech is {speech:.2} s long, but the scene is {scene:.2} s{from}. \
-         Shorten the text, raise rate, or make the scene at least {:.2} s",
+         Shorten the text, speak faster, or make the scene at least {:.2} s",
         start + speech
     ))
 }
@@ -66,15 +77,20 @@ fn powershell(script: &str) -> Command {
     command
 }
 
-/// The script never changes. The text goes in on stdin, so it can't run as a command.
-fn speak(voice: &Voice) -> Result<Vec<i16>, String> {
-    let mut child = powershell(SPEAK)
+struct Reply {
+    code: Option<i32>,
+    bytes: Vec<u8>,
+    errors: String,
+}
+
+/// The scripts never change. Everything else goes in on stdin, so it can't run as a command.
+fn run(script: &str, input: &str) -> Result<Reply, String> {
+    let mut child = powershell(script)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("couldn't start Windows PowerShell: {e}"))?;
-    let input = format!("{}\n{}\n{}", voice.name, voice.rate, voice.text);
     let sent = match child.stdin.take() {
         Some(mut stdin) => stdin.write_all(input.as_bytes()),
         None => Ok(()),
@@ -82,27 +98,129 @@ fn speak(voice: &Voice) -> Result<Vec<i16>, String> {
     let output = child
         .wait_with_output()
         .map_err(|e| format!("speech failed: {e}"))?;
-    let errors = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    match output.status.code() {
-        Some(0) => sent.map_err(|e| format!("speech failed: {e}"))?,
-        Some(3) => return Err(format!("name: \"{}\": {errors}", voice.name)),
-        _ => return Err(format!("Windows couldn't read the text: {errors}")),
+    if output.status.success() {
+        sent.map_err(|e| format!("speech failed: {e}"))?;
     }
-    let mut samples: Vec<i16> = output
-        .stdout
+    Ok(Reply {
+        code: output.status.code(),
+        bytes: output.stdout,
+        errors: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+    })
+}
+
+fn windows(name: &str, rate: i32, text: &str) -> Result<Vec<i16>, String> {
+    let reply = run(SPEAK, &format!("{name}\n{rate}\n{text}"))?;
+    match reply.code {
+        Some(0) => {}
+        Some(3) => return Err(format!("name: \"{name}\": {}", reply.errors)),
+        _ => return Err(format!("Windows couldn't read the text: {}", reply.errors)),
+    }
+    let samples = reply
+        .bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|b| i16::from_le_bytes(*b))
         .collect();
-    samples.truncate(spoken(&samples));
-    if samples.is_empty() {
-        return Err("text: the voice said nothing. It needs words to read".into());
-    }
-    Ok(samples)
+    trimmed(samples).ok_or_else(|| "text: the voice said nothing. It needs words to read".into())
 }
 
-/// Length without the silence Windows adds at the end, plus a short tail.
+fn recording(file: &Path) -> Result<Vec<i16>, String> {
+    let mut reader =
+        Reader::sound(&ffmpeg::find()?, file, 0.0, None).map_err(|e| format!("file: {e}"))?;
+    let mut samples = Vec::new();
+    let mut block = vec![0; RATE as usize * 8];
+    loop {
+        let read = reader.read(&mut block).map_err(|e| format!("file: {e}"))?;
+        for [a, b, c, d, e, f, g, h] in block[..read].as_chunks::<8>().0 {
+            let both = f32::from_le_bytes([*a, *b, *c, *d]) + f32::from_le_bytes([*e, *f, *g, *h]);
+            samples.push((both / 2.0 * 32_767.0) as i16);
+        }
+        if read < block.len() {
+            break;
+        }
+    }
+    trimmed(samples).ok_or_else(|| format!("file: {} is silent", file.display()))
+}
+
+/// Makes every Gemini line that isn't saved yet. Finished lines are kept, so it can continue later.
+pub fn narrate(video: &Video) -> Result<(), String> {
+    let lines: Vec<_> = video
+        .scenes
+        .iter()
+        .filter_map(
+            |scene| match scene.voice.as_ref().map(|v| (&v.speaker, &v.text)) {
+                Some((
+                    Speaker::Gemini {
+                        voice,
+                        style,
+                        saved,
+                    },
+                    text,
+                )) => Some((&scene.label, voice, style, saved, text)),
+                _ => None,
+            },
+        )
+        .collect();
+    if lines.is_empty() {
+        return Err("there is nothing to make. Set service = \"gemini\" in [narrator]".into());
+    }
+    let ready = lines.iter().filter(|line| line.3.is_file()).count();
+    println!("{} line(s), {ready} already made", lines.len());
+    let missing = lines.iter().filter(|line| !line.3.is_file());
+    for (made, (label, voice, style, saved, text)) in missing.enumerate() {
+        gemini(voice, style, text, saved).map_err(|e| {
+            format!(
+                "{label}, voice: {e}\n{} of {} lines are saved. Run it again to continue",
+                ready + made,
+                lines.len()
+            )
+        })?;
+        println!("{label}: made");
+    }
+    Ok(())
+}
+
+fn gemini(voice: &str, style: &str, text: &str, saved: &Path) -> Result<(), String> {
+    let reply = run(GEMINI, &format!("{GEMINI_URL}\n{voice}\n{style}\n{text}"))?;
+    match reply.code {
+        Some(0) if reply.bytes.starts_with(b"RIFF") => {}
+        Some(0) => return Err("Gemini sent something that isn't a WAV file".into()),
+        Some(4) => {
+            return Err(
+                "there is no Gemini key. Create one at https://aistudio.google.com/apikey \
+                        and save it as the user variable GEMINI_API_KEY"
+                    .into(),
+            );
+        }
+        _ => return Err(explain(&reply.errors)),
+    }
+    let fail = |e: std::io::Error| format!("couldn't write {}: {e}", saved.display());
+    if let Some(folder) = saved.parent() {
+        std::fs::create_dir_all(folder).map_err(fail)?;
+    }
+    let part = saved.with_extension("part");
+    std::fs::write(&part, reply.bytes).map_err(fail)?;
+    std::fs::rename(&part, saved).map_err(fail)
+}
+
+/// Errors arrive as an HTTP status and a message. 0 means no answer at all.
+fn explain(error: &str) -> String {
+    let (status, detail) = error.split_once(' ').unwrap_or(("0", error));
+    match status {
+        "0" => format!("Gemini couldn't be reached: {detail}"),
+        "401" | "403" => format!("Gemini refused the key: {detail}"),
+        "429" => format!("the Gemini limit is used up for now: {detail}"),
+        _ => format!("Gemini answered {status}: {detail}"),
+    }
+}
+
+fn trimmed(mut samples: Vec<i16>) -> Option<Vec<i16>> {
+    samples.truncate(spoken(&samples));
+    (!samples.is_empty()).then_some(samples)
+}
+
+/// Length without the silence that voices add at the end, plus a short tail.
 fn spoken(samples: &[i16]) -> usize {
     let tail = RATE as usize / 20;
     match samples.iter().rposition(|s| s.unsigned_abs() > QUIET) {
@@ -133,8 +251,18 @@ mod tests {
         assert_eq!(
             fits(6.417, 0.5, 4.0).unwrap_err(),
             "the speech is 6.42 s long, but the scene is 4.00 s and the line starts at 0.50 s. \
-             Shorten the text, raise rate, or make the scene at least 6.92 s"
+             Shorten the text, speak faster, or make the scene at least 6.92 s"
         );
+    }
+
+    #[test]
+    fn gemini_errors_say_what_to_do() {
+        assert_eq!(
+            explain("429 Quota exceeded"),
+            "the Gemini limit is used up for now: Quota exceeded"
+        );
+        assert!(explain("403 bad key").starts_with("Gemini refused the key"));
+        assert!(explain("0 no such host").starts_with("Gemini couldn't be reached"));
     }
 
     #[test]

@@ -306,3 +306,26 @@ fn the_voice_and_footage_examples_are_valid() {
     ok(&["check", "examples/footage.toml"]);
     ok(&["check", "examples/mixed.toml"]);
 }
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn recorded_lines_are_measured_and_missing_ones_are_named() {
+    let dir = TempDir::new("recorded");
+    let tune = std::env::current_dir()
+        .unwrap()
+        .join("examples/assets/tune.ogg");
+    let spec = dir.file("own.toml");
+    let write = |duration: u32, voice: &str| {
+        let text = format!(
+            "size = \"64x64\"\nfps = 30\nduration = {duration}\n[narrator]\nservice = \"gemini\"\n\
+             [[scenes]]\n[scenes.voice]\n{voice}\n"
+        );
+        std::fs::write(&spec, text).unwrap();
+    };
+    write(9, &format!("file = '{}'", tune.display()));
+    assert!(ok(&["check", &spec]).contains("s of speech"));
+    write(5, &format!("file = '{}'", tune.display()));
+    assert!(error(&["check", &spec]).contains("but the scene is 5.00 s"));
+    write(9, "text = \"Hello\"");
+    assert!(error(&["check", &spec]).contains("Run `videogen narrate`"));
+}

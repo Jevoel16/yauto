@@ -108,7 +108,35 @@ start = 0.5         # scene seconds, default 0
 volume = 1
 ```
 
-The speech is made on your PC with the voices built into Windows. `videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
+`videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
+
+By default the speech is made on your PC with the voices built into Windows. They only speak English and sound flat. Two other sources sound human:
+
+**Your own recording.** Give a sound file instead of `name` and `rate`. You can keep `text` next to it as the script.
+
+```toml
+[scenes.voice]
+text = "Text I read aloud."
+file = "recordings/line-01.m4a"
+start = 0.5
+```
+
+**Gemini speech.** Set a narrator for the whole video:
+
+```toml
+[narrator]
+service = "gemini"
+name = "Puck"       # a Gemini voice, default Puck
+style = "excited storyteller for a superhero cartoon, fast and playful"
+```
+
+Every line with a `text` is then read by Gemini. A line can have its own `name` or `style`. Gemini works out the language from the text, so Filipino needs no setting.
+
+1. Create a key at https://aistudio.google.com/apikey and save it as the Windows user variable `GEMINI_API_KEY`. Never put it in a scene file.
+2. Run `videogen narrate scene.toml`. It sends each line's text and style to Google and saves the sound in a `voices` folder next to the scene file.
+3. Use `check` and `render` as usual. They only read the saved files, so they work offline.
+
+A line is made once. Changing its words, voice or style makes a new one, and nothing else is requested again. When the limit runs out, the lines so far are kept and the next run continues. On Google's free tier, the text can be used to improve Google's products.
 
 ## Footage
 

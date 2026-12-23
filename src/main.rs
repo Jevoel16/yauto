@@ -12,6 +12,7 @@ Usage:
   videogen check  <scene.toml>                          [--duration T]
   videogen frame  <scene.toml> -o <out.png> --at T      [--duration T]   one frame
   videogen render <scene.toml> -o <out.mp4>             [--duration T]
+  videogen narrate <scene.toml>                         make the Gemini voice lines
   videogen presets                                      list the size names
   videogen voices                                       list the installed voices
 
@@ -54,7 +55,7 @@ fn main() -> ExitCode {
 fn parse_args(raw: Vec<String>) -> Result<Args, String> {
     let mut iter = raw.into_iter();
     let command = iter.next().unwrap_or_default();
-    if !matches!(command.as_str(), "check" | "frame" | "render") {
+    if !matches!(command.as_str(), "check" | "frame" | "render" | "narrate") {
         return Err(format!("unknown command \"{command}\"\n\n{USAGE}"));
     }
     let (mut spec, mut out, mut at, mut duration) = (None, None, None, None);
@@ -85,6 +86,7 @@ fn run(args: Args) -> Result<(), String> {
     let video = scene::load(&args.spec, args.duration)?;
     match args.command.as_str() {
         "check" => check(&video),
+        "narrate" => voice::narrate(&video),
         "frame" => frame(&video, &output(&args, "png")?, args.at),
         _ => render(&video, &output(&args, "mp4")?),
     }

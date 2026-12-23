@@ -73,11 +73,26 @@ pub enum Fit {
 #[derive(Debug, PartialEq)]
 pub struct Voice {
     pub text: String,
-    /// Part of an installed voice's name. Empty takes the first one.
-    pub name: String,
-    pub rate: i32,
+    pub speaker: Speaker,
     pub volume: f32,
     pub start: f64,
+}
+
+/// Where the sound of a line comes from.
+#[derive(Debug, PartialEq)]
+pub enum Speaker {
+    /// `name` is part of an installed voice's name. Empty takes the first one.
+    Windows {
+        name: String,
+        rate: i32,
+    },
+    Recording(PathBuf),
+    /// `saved` is where `videogen narrate` keeps the finished line.
+    Gemini {
+        voice: String,
+        style: String,
+        saved: PathBuf,
+    },
 }
 
 #[derive(Debug)]
@@ -304,6 +319,8 @@ struct RawVideo {
     background: Option<Background>,
     audio: Option<RawAudio>,
     #[serde(default)]
+    narrator: RawNarrator,
+    #[serde(default)]
     scenes: Vec<RawScene>,
 }
 
@@ -336,13 +353,34 @@ struct RawClip {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawVoice {
+    #[serde(default)]
     text: String,
+    file: Option<String>,
+    name: Option<String>,
+    rate: Option<i32>,
+    style: Option<String>,
+    volume: Option<f64>,
+    start: Option<Span>,
+}
+
+/// Who reads the lines that don't say so themselves.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawNarrator {
+    #[serde(default)]
+    service: Service,
     #[serde(default)]
     name: String,
     #[serde(default)]
-    rate: i32,
-    volume: Option<f64>,
-    start: Option<Span>,
+    style: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Service {
+    #[default]
+    Windows,
+    Gemini,
 }
 
 #[derive(Deserialize)]
@@ -550,7 +588,10 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
             top: [0, 0, 0, 255],
             bottom: [0, 0, 0, 255],
         };
-        let voice = scene.voice.map(|v| check_voice(v, &clock)).transpose();
+        let voice = scene
+            .voice
+            .map(|v| check_voice(v, &raw.narrator, &clock, folder))
+            .transpose();
         let voice = voice.map_err(|e| format!("{}, voice, {e}", labels[i]))?;
         let fades = (
             slot.transition,
@@ -652,26 +693,85 @@ fn check_clip(
     ))
 }
 
-fn check_voice(raw: RawVoice, clock: &Clock) -> Result<Voice, String> {
+fn check_voice(
+    raw: RawVoice,
+    narrator: &RawNarrator,
+    clock: &Clock,
+    folder: &Path,
+) -> Result<Voice, String> {
+    let start = clock.scaled(clock.time("start", raw.start, 0.0)?);
+    let volume = volume(raw.volume)?;
+    let gemini = narrator.service == Service::Gemini;
+    if let Some(file) = &raw.file {
+        for (field, set) in [
+            ("name", raw.name.is_some()),
+            ("rate", raw.rate.is_some()),
+            ("style", raw.style.is_some()),
+        ] {
+            if set {
+                return Err(format!("{field}: a recorded file is played as it is"));
+            }
+        }
+        let speaker = Speaker::Recording(folder.join(file));
+        return Ok(Voice {
+            text: raw.text,
+            speaker,
+            volume,
+            start,
+        });
+    }
     if raw.text.trim().is_empty() {
         return Err("text: there is nothing to read".into());
     }
-    if !(-10..=10).contains(&raw.rate) {
-        return Err(format!(
-            "rate: {} is out of range, use -10 (slow) to 10 (fast)",
-            raw.rate
-        ));
+    let name = raw.name.unwrap_or_else(|| narrator.name.clone());
+    let style = raw.style.unwrap_or_else(|| narrator.style.clone());
+    for (field, value) in [("name", &name), ("style", &style)] {
+        if value.contains(['\n', '\r']) {
+            return Err(format!("{field}: it must be on one line"));
+        }
     }
-    if raw.name.contains(['\n', '\r']) {
-        return Err("name: it must be on one line".into());
-    }
+    let speaker = if gemini {
+        if raw.rate.is_some() {
+            return Err("rate: Gemini has none. Put the speed in style, such as \"fast\"".into());
+        }
+        let voice = if name.is_empty() { "Puck".into() } else { name };
+        let saved = folder
+            .join("voices")
+            .join(format!("{}.wav", line_id(&[&voice, &style, &raw.text])));
+        Speaker::Gemini {
+            voice,
+            style,
+            saved,
+        }
+    } else {
+        if !style.is_empty() {
+            return Err(
+                "style: Windows voices have none. Set service = \"gemini\" in [narrator]".into(),
+            );
+        }
+        let rate = raw.rate.unwrap_or(0);
+        if !(-10..=10).contains(&rate) {
+            return Err(format!(
+                "rate: {rate} is out of range, use -10 (slow) to 10 (fast)"
+            ));
+        }
+        Speaker::Windows { name, rate }
+    };
     Ok(Voice {
-        start: clock.scaled(clock.time("start", raw.start, 0.0)?),
-        volume: volume(raw.volume)?,
         text: raw.text,
-        name: raw.name,
-        rate: raw.rate,
+        speaker,
+        volume,
+        start,
     })
+}
+
+/// A file name that changes when the voice, the style or the words change (64-bit FNV-1a).
+fn line_id(parts: &[&str]) -> String {
+    let bytes = parts.iter().flat_map(|part| part.bytes().chain([0]));
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 fn volume(value: Option<f64>) -> Result<f32, String> {
@@ -1361,6 +1461,53 @@ size = ["50%", 20]
         assert!(err.starts_with("scene 1, voice: TOML parse error"), "{err}");
         let err = read(&text.replace("start = 0.5\n[[", "rate = 11\n[[")).unwrap_err();
         assert!(err.starts_with("scene 1 \"one\", voice, rate: 11"), "{err}");
+    }
+
+    #[test]
+    fn the_narrator_reads_lines_that_name_no_one() {
+        let narrator = "[narrator]\nservice = \"gemini\"\nname = \"Fenrir\"\nstyle = \"excited\"\n[[scenes]]\nname = \"one\"";
+        let voices = |line: &str| {
+            let text = TWO.replace("[[scenes]]\nname = \"one\"", narrator);
+            let voice = format!("name = \"two\"\nvoice = {{ {line} }}");
+            Ok::<_, String>(
+                read(&text.replace("name = \"two\"", &voice))?
+                    .scenes
+                    .remove(1)
+                    .voice
+                    .unwrap(),
+            )
+        };
+        let Speaker::Gemini {
+            voice,
+            style,
+            saved,
+        } = voices("text = \"Hi\"").unwrap().speaker
+        else {
+            panic!()
+        };
+        assert_eq!((voice.as_str(), style.as_str()), ("Fenrir", "excited"));
+        assert!(saved.starts_with("clips/voices"));
+        let Speaker::Gemini { saved: other, .. } = voices("text = \"Ho\"").unwrap().speaker else {
+            panic!()
+        };
+        assert_ne!(saved, other);
+        let own = voices("file = \"me.wav\"").unwrap().speaker;
+        assert_eq!(own, Speaker::Recording("clips/me.wav".into()));
+        assert!(
+            voices("text = \"Hi\", rate = 2")
+                .unwrap_err()
+                .contains("rate: Gemini has none")
+        );
+        assert!(
+            voices("file = \"me.wav\", rate = 2")
+                .unwrap_err()
+                .contains("played as it is")
+        );
+        let err = read(&TWO.replace(
+            "name = \"two\"",
+            "name = \"two\"\nvoice = { text = \"Hi\", style = \"sad\" }",
+        ));
+        assert!(err.unwrap_err().contains("style: Windows voices have none"));
     }
 
     #[test]
