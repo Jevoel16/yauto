@@ -1,0 +1,45 @@
+# Decisions
+
+## Length is counted in frames
+- Problem: seconds are fractions, and rounding each scene separately loses or adds frames.
+- Choice: turn the total into a whole number of frames first and refuse a length that isn't one. Scenes are start and end frames on that line.
+- Trade-off: 7.3 s at 24 fps is refused instead of rounded. The error gives both nearest lengths to pick from.
+
+## Stretching rounds boundaries, not lengths
+- Problem: scaling three scenes and rounding each length can end a frame short.
+- Choice: scale the start of each scene and round that. A scene's length is the distance to the next start, and the last one ends on the total.
+- Trade-off: two scenes of equal length can differ by one frame.
+
+## Transitions overlap
+- Problem: a crossfade needs both scenes at once, so its time has to belong somewhere.
+- Options: add it between scenes, take it from one scene, or overlap both.
+- Choice: overlap, and count it once. It's how video editors work, and items keep moving during the transition.
+- Trade-off: scene durations add up to more than the video. The error message shows the sum.
+
+## Frames are piped to FFmpeg
+- Problem: a minute of 1080p at 30 fps is 14 GB of raw pixels.
+- Choice: draw one frame, write it to FFmpeg's stdin, reuse the buffer. Only the scenes on screen are loaded.
+- Trade-off: FFmpeg has to be installed. It's called as a program, so its licence doesn't affect this code.
+
+## The finished file is measured
+- Problem: writing 300 frames doesn't prove the file plays 300 frames.
+- Choice: `render` writes to a `.part.mp4`, measures it with `ffprobe`, then renames it. A wrong length is an error and leaves no file.
+- Trade-off: a fraction of a second per render.
+
+## One flat item struct while reading
+- Problem: serde's tagged enums drop the line number and give vague errors.
+- Choice: read every item into one struct with optional fields, then check which ones its type allows.
+- Trade-off: the allowed fields are listed by hand in `check_kind`.
+
+## Text is drawn at its largest size
+- Problem: text that grows from 1x to 2x looks blurry if it's drawn once at 1x.
+- Choice: look at the item's moves, draw the text at the largest scale it reaches and shrink from there.
+- Trade-off: a bigger picture in memory for items that grow a lot.
+
+## Fonts
+Montserrat Medium and Silkscreen are both under the SIL Open Font License, which allows bundling. Their licences are in `assets/fonts/`. Windows fonts can't be bundled, but a scene file can point at them.
+
+## Errors are strings
+- Problem: every error is printed once and nothing branches on its kind.
+- Choice: functions return `Result<T, String>` with a message that names the scene, item and field, as in spritegen.
+- Trade-off: callers can't match on error types.

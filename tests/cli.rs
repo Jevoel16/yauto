@@ -1,0 +1,164 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn videogen(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_videogen"))
+        .args(args)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap()
+}
+
+/// A folder in the system temp directory that is removed when the test ends.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("videogen-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+
+    fn file(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn ok(args: &[&str]) -> String {
+    let out = videogen(args);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{args:?}: {errors}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn error(args: &[&str]) -> String {
+    let out = videogen(args);
+    assert!(!out.status.success(), "{args:?} should fail");
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn check_describes_the_example() {
+    let text = ok(&["check", "examples/intro.toml"]);
+    let expected = "ok: 1920x1080, 30 fps, 300 frames, 10 s, 3 scene(s)";
+    assert!(text.starts_with(expected), "{text}");
+    let text = ok(&["check", "examples/intro.toml", "--duration", "24.5"]);
+    assert!(text.contains("735 frames, 24.5 s"), "{text}");
+}
+
+#[test]
+fn frame_writes_a_png_and_knows_the_end() {
+    let dir = TempDir::new("frame");
+    let png = dir.file("a.png");
+    ok(&["frame", "examples/intro.toml", "-o", &png, "--at", "2"]);
+    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+    let text = error(&["frame", "examples/intro.toml", "-o", &png, "--at", "10"]);
+    assert!(text.contains("the last one is 299f"), "{text}");
+}
+
+#[test]
+fn bad_arguments_explain_themselves() {
+    assert!(error(&["play", "x.toml"]).contains("unknown command \"play\""));
+    assert!(error(&["check"]).contains("needs a scene file"));
+    assert!(error(&["render", "examples/intro.toml"]).contains("needs -o"));
+    assert!(error(&["render", "examples/intro.toml", "-o", "a.avi"]).contains("writes .mp4"));
+    let text = error(&["check", "examples/intro.toml", "--duration", "10.01"]);
+    let nearest = "Nearest: 10 s (\"300f\") or 10.033333 s (\"301f\")";
+    assert!(text.contains(nearest), "{text}");
+}
+
+#[test]
+fn a_missing_ffmpeg_says_how_to_get_it() {
+    let dir = TempDir::new("missing");
+    let out = Command::new(env!("CARGO_BIN_EXE_videogen"))
+        .args(["render", "examples/intro.toml", "-o", &dir.file("a.mp4")])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env_remove("VIDEOGEN_FFMPEG")
+        .env("PATH", &dir.0)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("winget install --id Gyan.FFmpeg"), "{text}");
+}
+
+/// Decodes the whole file and returns (frames, video seconds, container seconds).
+fn probe(file: &str) -> (u64, f64, f64) {
+    let tools = videogen::ffmpeg::find().unwrap();
+    let out = Command::new(tools.ffprobe)
+        .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+        .args([
+            "-show_entries",
+            "stream=duration,nb_read_frames:format=duration",
+        ])
+        .args(["-of", "default=nk=1:nw=1", file])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let values: Vec<&str> = text.lines().map(str::trim).collect();
+    let [video, frames, container] = values[..] else {
+        panic!("unexpected ffprobe output: {text}")
+    };
+    (
+        frames.parse().unwrap(),
+        video.parse().unwrap(),
+        container.parse().unwrap(),
+    )
+}
+
+fn assert_length(dir: &TempDir, fps: u32, duration: &str, frames: u64) {
+    let spec = dir.file(&format!("{fps}-{frames}.toml"));
+    let text = format!(
+        "size = \"160x90\"\nfps = {fps}\nduration = {duration}\nstretch = true\n\
+         [[scenes]]\nduration = 2\nbackground = \"#203040\"\n\
+         [[scenes.items]]\ntype = \"text\"\ntext = \"{fps}\"\n\
+         [[scenes]]\nduration = 3\nbackground = \"#804020\"\n\
+         transition = {{ type = \"wipe-left\", duration = 0.4 }}\n"
+    );
+    std::fs::write(&spec, text).unwrap();
+    let out = dir.file(&format!("{fps}-{frames}.mp4"));
+    ok(&["render", &spec, "-o", &out]);
+    let (counted, video, container) = probe(&out);
+    let wanted = frames as f64 / f64::from(fps);
+    assert_eq!(counted, frames, "{duration} at {fps} fps");
+    assert!(
+        (video - wanted).abs() < 1e-5,
+        "{duration} at {fps} fps: video {video}"
+    );
+    assert!(
+        (container - wanted).abs() < 1.1e-3,
+        "{duration} at {fps} fps: file {container}"
+    );
+    assert!(!Path::new(&out).with_extension("part.mp4").exists());
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn rendered_files_have_the_exact_length() {
+    let dir = TempDir::new("lengths");
+    for (fps, duration, frames) in [
+        (24, "0.5", 12),
+        (24, "\"175f\"", 175),
+        (24, "60", 1440),
+        (30, "0.5", 15),
+        (30, "7.3", 219),
+        (30, "60", 1800),
+        (60, "0.5", 30),
+        (60, "7.3", 438),
+        (60, "60", 3600),
+    ] {
+        assert_length(&dir, fps, duration, frames);
+    }
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn a_twenty_minute_file_has_the_exact_length() {
+    let dir = TempDir::new("long");
+    assert_length(&dir, 30, "1200", 36_000);
+}

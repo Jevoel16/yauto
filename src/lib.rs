@@ -1,2 +1,10 @@
 pub mod anim;
+pub mod ffmpeg;
+pub mod image;
+pub mod render;
+pub mod scene;
+pub mod stage;
+pub mod text;
 pub mod timeline;
+pub mod transition;
+pub mod values;

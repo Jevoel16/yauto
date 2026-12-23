@@ -1,0 +1,207 @@
+//! Everything that starts FFmpeg. Arguments are passed as a list, never through a shell.
+
+use crate::scene::Video;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::thread::JoinHandle;
+
+pub const SETTING: &str = "VIDEOGEN_FFMPEG";
+
+#[derive(Debug)]
+pub struct Tools {
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+}
+
+/// Looks at the `VIDEOGEN_FFMPEG` folder if it is set, otherwise at PATH.
+pub fn find() -> Result<Tools, String> {
+    if let Some(folder) = std::env::var_os(SETTING) {
+        return in_folder(Path::new(&folder)).ok_or_else(|| {
+            format!(
+                "{SETTING} is set to {}, but that folder doesn't hold ffmpeg and ffprobe",
+                Path::new(&folder).display()
+            )
+        });
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .filter(|folder| folder.is_absolute())
+        .find_map(|folder| in_folder(&folder))
+        .ok_or_else(|| {
+            format!(
+                "FFmpeg isn't installed, or isn't on PATH. Install it with\n  \
+                 winget install --id Gyan.FFmpeg --exact --source winget\n\
+                 then open a new terminal. Or set {SETTING} to the folder that holds ffmpeg and ffprobe"
+            )
+        })
+}
+
+fn in_folder(folder: &Path) -> Option<Tools> {
+    let tool = |name: &str| {
+        let file = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        file.is_file().then_some(file)
+    };
+    Some(Tools {
+        ffmpeg: tool("ffmpeg")?,
+        ffprobe: tool("ffprobe")?,
+    })
+}
+
+/// An FFmpeg process that takes raw frames on stdin and writes an MP4.
+pub struct Encoder {
+    child: Child,
+    stdin: ChildStdin,
+    errors: JoinHandle<String>,
+}
+
+impl Encoder {
+    pub fn start(tools: &Tools, video: &Video, out: &Path) -> Result<Self, String> {
+        let size = format!("{}x{}", video.canvas.width, video.canvas.height);
+        let fps = video.fps.to_string();
+        let mut child = Command::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
+            .args([
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb0",
+                "-s",
+                &size,
+                "-framerate",
+                &fps,
+            ])
+            .args(["-i", "pipe:0"])
+            .args([
+                "-vf",
+                "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+            ])
+            .args(["-c:v", "libx264", "-preset", "fast", "-crf", "18"])
+            .args([
+                "-colorspace",
+                "bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+            ])
+            .args(["-movflags", "+faststart", "-f", "mp4"])
+            .arg(out)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("couldn't start {}: {e}", tools.ffmpeg.display()))?;
+        let stdin = child.stdin.take().ok_or("couldn't open FFmpeg's input")?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or("couldn't open FFmpeg's error output")?;
+        let errors = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stderr.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).trim().to_owned()
+        });
+        Ok(Encoder {
+            child,
+            stdin,
+            errors,
+        })
+    }
+
+    pub fn write(&mut self, rgba: &[u8]) -> Result<(), String> {
+        self.stdin.write_all(rgba).map_err(|e| e.to_string())
+    }
+
+    /// Closes the input and waits for the file. `sent` is how the writing went.
+    pub fn finish(mut self, sent: Result<(), String>) -> Result<(), String> {
+        drop(self.stdin);
+        let status = self
+            .child
+            .wait()
+            .map_err(|e| format!("FFmpeg didn't finish: {e}"))?;
+        let errors = self.errors.join().unwrap_or_default();
+        if !status.success() {
+            return Err(format!("FFmpeg failed ({status}): {errors}"));
+        }
+        sent
+    }
+}
+
+/// Lengths read back from a finished file.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Measured {
+    pub frames: u64,
+    pub video_seconds: f64,
+    pub audio_seconds: Option<f64>,
+}
+
+pub fn measure(tools: &Tools, file: &Path) -> Result<Measured, String> {
+    let output = Command::new(&tools.ffprobe)
+        .args(["-v", "error", "-count_packets"])
+        .args([
+            "-show_entries",
+            "stream=codec_type,duration,nb_read_packets",
+        ])
+        .args(["-of", "compact=p=0"])
+        .arg(file)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("couldn't start {}: {e}", tools.ffprobe.display()))?;
+    if !output.status.success() {
+        let errors = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "couldn't measure {}: {}",
+            file.display(),
+            errors.trim()
+        ));
+    }
+    Ok(parse_measured(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn parse_measured(text: &str) -> Measured {
+    let mut measured = Measured::default();
+    for line in text.lines() {
+        let field = |name: &str| {
+            line.trim()
+                .split('|')
+                .filter_map(|pair| pair.split_once('='))
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value)
+        };
+        let seconds = field("duration").and_then(|d| d.parse().ok());
+        match field("codec_type") {
+            Some("video") => {
+                measured.frames = field("nb_read_packets")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                measured.video_seconds = seconds.unwrap_or(0.0);
+            }
+            Some("audio") => measured.audio_seconds = seconds,
+            _ => {}
+        }
+    }
+    measured
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_ffprobe_output() {
+        let text = "codec_type=video|duration=7.300000|nb_read_packets=219\r\n\
+                    codec_type=audio|duration=7.300000|nb_read_packets=344\r\n";
+        let expected = Measured {
+            frames: 219,
+            video_seconds: 7.3,
+            audio_seconds: Some(7.3),
+        };
+        assert_eq!(parse_measured(text), expected);
+    }
+
+    #[test]
+    fn a_folder_without_the_tools_is_not_accepted() {
+        assert!(in_folder(Path::new("src")).is_none());
+    }
+}
