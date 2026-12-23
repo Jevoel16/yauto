@@ -30,7 +30,7 @@ export const MAX_SHORT_SECONDS = 180;
 
 // Accepts "75", "1:15" or "0:01:15" and returns seconds.
 export function parseTime(text: string): number {
-  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(text)) {
+  if (!/^\d+(:[0-5]?\d){0,2}(\.\d+)?$/.test(text)) {
     throw new AppError(`"${text}" isn't a time. Use seconds (75) or m:ss (1:15).`);
   }
   return text
@@ -79,7 +79,26 @@ export function buildCutArgs(input: string, output: string, start: number, end: 
   ];
 }
 
-export async function runFfmpeg(args: string[]): Promise<void> {
+// ffmpeg prints "Duration: 00:01:05.20", or "N/A" for a file with nothing in it.
+export function parseDuration(output: string): number {
+  const match = /Duration: (\d+):(\d+):([\d.]+)/.exec(output);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : 0;
+}
+
+// ffmpeg calls a cut past the end of the video a success, so check what it really wrote.
+export async function checkLength(path: string, expected: number): Promise<void> {
+  const args = ['-hide_banner', '-nostats', '-i', path, '-c', 'copy', '-f', 'null', '-'];
+  // An empty cut has no streams, which makes ffmpeg fail here.
+  const seconds = await runFfmpeg(args).then(parseDuration, () => 0);
+  if (seconds === 0 || seconds < expected - 1) {
+    throw new AppError(
+      `The video ends too early: only ${seconds} of the ${Number(expected.toFixed(2))} seconds are there. Pick an earlier time.`,
+    );
+  }
+}
+
+// Returns the end of what ffmpeg printed.
+export async function runFfmpeg(args: string[]): Promise<string> {
   if (!ffmpegPath)
     throw new AppError('ffmpeg is missing for this platform. Run npm install again.');
   const binary = ffmpegPath;
@@ -95,7 +114,7 @@ export async function runFfmpeg(args: string[]): Promise<void> {
     });
     child.on('error', (error) => reject(new AppError(`Couldn't start ffmpeg: ${error.message}`)));
     child.on('close', (code) => {
-      if (code === 0) resolve();
+      if (code === 0) resolve(stderr);
       else
         reject(
           new AppError(

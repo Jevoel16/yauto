@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCutArgs, checkFile, parseTime } from '../src/shorts/cut.ts';
+import { buildCutArgs, checkFile, parseDuration, parseTime } from '../src/shorts/cut.ts';
 import { shortFileName } from '../src/services/cut-short.ts';
 import { AppError } from '../src/errors.ts';
 
@@ -14,6 +14,12 @@ test('parseTime reads seconds, m:ss and h:mm:ss', () => {
 test('parseTime rejects text that is not a time', () => {
   assert.throws(() => parseTime('abc'), AppError);
   assert.throws(() => parseTime('-5'), AppError);
+  assert.throws(() => parseTime('0:90'), AppError);
+});
+
+test('parseDuration reads the length, and 0 when there is none', () => {
+  assert.equal(parseDuration('  Duration: 00:01:05.20, start: 0'), 65.2);
+  assert.equal(parseDuration('  Duration: N/A, bitrate: N/A'), 0);
 });
 
 test('buildCutArgs seeks, crops to 9:16 and sets the duration', () => {

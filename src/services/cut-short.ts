@@ -2,7 +2,7 @@ import { access, mkdir, rename, rm } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import type { Config } from '../config.ts';
 import { AppError } from '../errors.ts';
-import { buildCutArgs, parseTime, runFfmpeg } from '../shorts/cut.ts';
+import { buildCutArgs, checkLength, parseTime, runFfmpeg } from '../shorts/cut.ts';
 
 export function shortFileName(source: string, start: number): string {
   return `${parse(source).name}-short-${Math.floor(start)}s.mp4`;
@@ -35,6 +35,7 @@ export async function cutShort(
   const partial = `${output}.part`;
   try {
     await runFfmpeg(buildCutArgs(source, partial, start, end));
+    await checkLength(partial, end - start);
     await rename(partial, output);
   } catch (error) {
     await rm(partial, { force: true });

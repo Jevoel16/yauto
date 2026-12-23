@@ -30,6 +30,22 @@ test('a failed cut leaves nothing in the queue', async () => {
   assert.deepEqual(await readdir(queueDir), []);
 });
 
+test('a cut past the end of the video is refused and leaves nothing behind', async () => {
+  const { config, queueDir, source } = await setup();
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:duration=2', source]);
+  for (const [start, end] of [
+    ['10', '15'],
+    ['10', '11'],
+    ['1', '15'],
+  ] as const) {
+    await assert.rejects(
+      cutShort(config, source, start, end, () => {}),
+      /ends too early/,
+    );
+  }
+  assert.deepEqual(await readdir(queueDir), []);
+});
+
 test('a cut never overwrites a Short that is already queued', async () => {
   const { config, queueDir, source } = await setup();
   await writeFile(source, 'video');
