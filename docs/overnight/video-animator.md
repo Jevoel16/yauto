@@ -28,7 +28,8 @@ Work in this order, inside your folder:
 6. `videogen render <name>.toml -o <name>.mp4`. Give the command up to 10 minutes, or run it in the background and wait for it. Keep the `measured:` line.
 7. `<name>.png`, a 1280x720 thumbnail under 2 MB, from its own scene file with `videogen frame`. Few words, readable when small.
 8. `<name>.json` with only `title` (under 100 characters), `description`, `tags` and `thumbnail` (`<name>.png`), plus `language: "fil"` for Taglish or Tagalog. The description says what is made up and what is true. No `<` or `>`. Leave out `privacy`, `madeForKids` and `publishAt`, because the user chooses those.
-9. Delete test frames and other leftovers. Keep the scripts, art, voices and music.
+9. `<name>.srt`, written by your build script from the captions and their times. Spell names the way the story does, not the way the voice needs them.
+10. Delete test frames and other leftovers. Keep the scripts, art, voices and music.
 
 This PC has 8 GB of memory: run one heavy command at a time, and at most 3 frames at once.
 

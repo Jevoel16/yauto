@@ -78,6 +78,7 @@
 - Problem: I want ten videos made while I sleep, but nothing published that I haven't watched.
 - Options: let the agents fill the queue as private videos, or keep finished videos out of the queue until I approve each one.
 - Choice: a separate topic list with a `review` state. Only `topics approve` copies a video to the queue, and it needs the privacy and made-for-kids choices as arguments.
+- Later: a list can carry those choices from the start, for when I want every video queued without a review.
 - Trade-off: a second list next to the queue. In return, the daily upload can keep running without knowing about the agents.
 
 ## Three agents per video

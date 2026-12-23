@@ -5,13 +5,21 @@ import { AppError, ConflictError } from '../errors.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import { PRIVACY_VALUES, parseMetadata, type Privacy } from '../queue/metadata.ts';
 import { loadState } from '../queue/queue.ts';
+import { readSubtitles } from '../queue/subtitles.ts';
 import {
   MAX_TOPIC_ATTEMPTS,
   canStart,
   topicTransition,
   type TopicEvent,
 } from '../topics/topic-machine.ts';
-import { loadTopics, newTopics, nextQueueName, saveTopics, type Topic } from '../topics/topics.ts';
+import {
+  loadTopics,
+  newTopics,
+  nextQueueName,
+  saveTopics,
+  type Release,
+  type Topic,
+} from '../topics/topics.ts';
 
 type Log = (line: string) => void;
 
@@ -22,9 +30,11 @@ const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 const USAGE = `Usage: topics [action]
 
   topics                     Show the list
-  topics add <file>          Add topics from a text file, one per line
+  topics add <file> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
+                             Add topics from a text file, one per line. With the two
+                             choices, each video is queued as soon as it's made
   topics next                Start the next topic
-  topics ready <id>          Mark a finished video as ready to watch
+  topics ready <id>          Mark a video as finished
   topics fail <id> <reason>  Mark a topic that couldn't be made
   topics redo <id> [note]    Make it again, with what to change
   topics drop <id>           Leave it out for good
@@ -39,7 +49,7 @@ export async function runTopics(config: Config, args: string[], log: Log): Promi
       return showTopics(config, log);
     case 'add':
       if (!target) break;
-      return addTopics(config, target, log);
+      return addTopics(config, target, rest, log);
     case 'next':
       return startNext(config, log);
     case 'ready':
@@ -95,7 +105,9 @@ function describe({ state }: Topic): string {
         ? `failed ${state.attempts}x, tried again on the next run: ${state.error}`
         : `failed ${state.attempts}x and is skipped: ${state.error}`;
     case 'queued':
-      return `approved, queued as ${state.video}`;
+      return `in the upload queue as ${state.video}`;
+    case 'released':
+      return `uploaded as https://youtu.be/${state.videoId}`;
     case 'dropped':
       return 'dropped';
   }
@@ -112,7 +124,15 @@ async function showTopics(config: Config, log: Log): Promise<void> {
   }
 }
 
-async function addTopics(config: Config, file: string, log: Log): Promise<void> {
+function parseRelease([privacy, audience]: string[]): Release {
+  const chosen =
+    PRIVACY_VALUES.includes(privacy as Privacy) && ['kids', 'not-kids'].includes(audience ?? '');
+  if (!chosen) throw new AppError(USAGE);
+  return { privacy: privacy as Privacy, madeForKids: audience === 'kids' };
+}
+
+async function addTopics(config: Config, file: string, choices: string[], log: Log): Promise<void> {
+  const release = choices.length > 0 ? parseRelease(choices) : undefined;
   let text: string;
   try {
     text = await readFile(file, 'utf8');
@@ -120,9 +140,10 @@ async function addTopics(config: Config, file: string, log: Log): Promise<void> 
     throw new AppError(`Couldn't read ${file}.`);
   }
   await change(config, (topics) => {
-    const added = newTopics(text, topics);
+    const { added, repeats } = newTopics(text, topics, release);
     topics.push(...added);
     for (const topic of added) log(`Added ${topic.id}. ${topic.topic}`);
+    for (const topic of repeats) log(`Skipped, it was on the list before: ${topic}`);
     if (added.length === 0) log('Nothing new to add.');
   });
 }
@@ -175,6 +196,13 @@ async function checkFiles(folder: string, name: string): Promise<Record<string, 
   if ((await sizeOf(join(folder, `${name}.png`))) > MAX_THUMBNAIL_BYTES) {
     problems.push(`${name}.png is over 2 MB.`);
   }
+  try {
+    if ((await readSubtitles(join(folder, `${name}.mp4`))) === null) {
+      problems.push(`${name}.srt is missing.`);
+    }
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
   let details: Record<string, unknown> = {};
   try {
     const raw: unknown = JSON.parse(await readFile(join(folder, `${name}.json`), 'utf8'));
@@ -205,6 +233,7 @@ async function markReady(config: Config, id: string | undefined, log: Log): Prom
       throw new AppError(`${topic.name}.mp4 is from an earlier try. Render it again.`);
     }
     topic.state = topicTransition(topic.state, { type: 'READY' });
+    if (topic.release) await copyToQueue(config, topic, topic.release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
   });
 }
@@ -212,44 +241,69 @@ async function markReady(config: Config, id: string | undefined, log: Log): Prom
 async function approve(
   config: Config,
   id: string | undefined,
-  [privacy, audience]: string[],
+  choices: string[],
   log: Log,
 ): Promise<void> {
-  const choicesMade =
-    PRIVACY_VALUES.includes(privacy as Privacy) && ['kids', 'not-kids'].includes(audience ?? '');
-  if (!choicesMade) throw new AppError(USAGE);
-
+  const release = parseRelease(choices);
   await change(config, async (topics) => {
     const topic = pick(topics, id);
     expect(topic, 'review');
-    const folder = join(config.topicsDir, topic.name);
-    const details = await checkFiles(folder, topic.name);
-
-    await mkdir(config.queueDir, { recursive: true });
-    const used = [
-      ...(await readdir(config.queueDir)),
-      ...Object.keys(await loadState(config.queueDir)),
-    ];
-    const name = nextQueueName(used, topic.name);
-    const to = (ext: string) => join(config.queueDir, `${name}.${ext}`);
-    try {
-      await copyFile(join(folder, `${topic.name}.png`), to('png'));
-      await writeFile(
-        to('json'),
-        JSON.stringify(
-          { ...details, thumbnail: `${name}.png`, privacy, madeForKids: audience === 'kids' },
-          null,
-          2,
-        ),
-      );
-      // The video appears last and all at once, so an upload can't pick up half of it.
-      await copyFile(join(folder, `${topic.name}.mp4`), to('mp4.tmp'));
-      await rename(to('mp4.tmp'), to('mp4'));
-    } catch (error) {
-      await Promise.all(['png', 'json', 'mp4.tmp'].map((ext) => rm(to(ext), { force: true })));
-      throw error;
-    }
-    topic.state = topicTransition(topic.state, { type: 'APPROVE', video: `${name}.mp4` });
+    await copyToQueue(config, topic, release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
+  });
+}
+
+async function copyToQueue(config: Config, topic: Topic, release: Release): Promise<void> {
+  const folder = join(config.topicsDir, topic.name);
+  const details = await checkFiles(folder, topic.name);
+
+  await mkdir(config.queueDir, { recursive: true });
+  const used = [
+    ...(await readdir(config.queueDir)),
+    ...Object.keys(await loadState(config.queueDir)),
+  ];
+  const name = nextQueueName(used, topic.name);
+  const to = (ext: string) => join(config.queueDir, `${name}.${ext}`);
+  try {
+    await copyFile(join(folder, `${topic.name}.png`), to('png'));
+    await copyFile(join(folder, `${topic.name}.srt`), to('srt'));
+    await writeFile(
+      to('json'),
+      JSON.stringify({ ...details, thumbnail: `${name}.png`, ...release }, null, 2),
+    );
+    // The video appears last and all at once, so an upload can't pick up half of it.
+    await copyFile(join(folder, `${topic.name}.mp4`), to('mp4.tmp'));
+    await rename(to('mp4.tmp'), to('mp4'));
+  } catch (error) {
+    await Promise.all(['png', 'srt', 'json', 'mp4.tmp'].map((ext) => rm(to(ext), { force: true })));
+    throw error;
+  }
+  topic.state = topicTransition(topic.state, { type: 'APPROVE', video: `${name}.mp4` });
+}
+
+// Deletes what a video was made from, once the queue has deleted the video itself.
+// The story stays (a few KB), so later stories don't repeat it.
+export async function deleteReleased(config: Config, log: Log): Promise<void> {
+  const uploads = await loadState(config.queueDir);
+  const done = (topic: Topic) => {
+    const upload = topic.state.status === 'queued' ? uploads[topic.state.video] : undefined;
+    return upload?.status === 'cleaned' ? upload : undefined;
+  };
+  if (!(await loadTopics(config.topicsDir)).some(done)) return;
+
+  await change(config, async (topics) => {
+    for (const topic of topics) {
+      const upload = done(topic);
+      if (!upload) continue;
+      const folder = join(config.topicsDir, topic.name);
+      const files = /^topic-\d+-[a-z0-9-]+$/.test(topic.name)
+        ? await readdir(folder).catch(() => [])
+        : [];
+      for (const file of files) {
+        if (file !== 'story.md') await rm(join(folder, file), { recursive: true, force: true });
+      }
+      topic.state = topicTransition(topic.state, { type: 'RELEASED', videoId: upload.videoId });
+      log(`Deleted the working files for ${topic.topic}.`);
+    }
   });
 }

@@ -2,10 +2,21 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AppError } from '../errors.ts';
 import { replaceFile } from '../files.ts';
+import type { Privacy } from '../queue/metadata.ts';
 import type { TopicState } from './topic-machine.ts';
 
+// What only the user can choose for a video.
+export type Release = { privacy: Privacy; madeForKids: boolean };
+
 // `name` is the topic's folder, and the name of every file in it.
-export type Topic = { id: number; topic: string; name: string; state: TopicState };
+// With `release`, the user said in advance to queue the video as soon as it's made.
+export type Topic = {
+  id: number;
+  topic: string;
+  name: string;
+  release?: Release;
+  state: TopicState;
+};
 
 export const TOPICS_FILE = 'topics.json';
 
@@ -24,12 +35,18 @@ export async function saveTopics(topicsDir: string, topics: Topic[]): Promise<vo
 }
 
 // Wishes after the first comma, like the length, stay out of the name.
-export function topicName(id: number, topic: string): string {
-  const slug = topic
+function slugOf(topic: string): string {
+  return topic
     .split(',')[0]!
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function topicName(id: number, topic: string): string {
+  const slug = slugOf(topic)
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^(.{0,50})(-.*|$)/, '$1')
     .slice(0, 50)
@@ -37,24 +54,34 @@ export function topicName(id: number, topic: string): string {
   return `topic-${String(id).padStart(2, '0')}-${slug || 'video'}`;
 }
 
-// One topic per line. Repeats are dropped, and so are ones already on the list.
-export function newTopics(text: string, topics: Topic[]): Topic[] {
-  const known = new Set(topics.map((t) => t.topic.toLowerCase()));
+// One topic per line. The list keeps every topic for good, so one that was ever on it is a repeat.
+export function newTopics(
+  text: string,
+  topics: Topic[],
+  release?: Release,
+): { added: Topic[]; repeats: string[] } {
+  const known = new Set(topics.map((t) => slugOf(t.topic)));
   let id = Math.max(0, ...topics.map((t) => t.id));
   const added: Topic[] = [];
+  const repeats: string[] = [];
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const topic = line.trim();
-    if (!topic || known.has(topic.toLowerCase())) continue;
-    known.add(topic.toLowerCase());
+    if (!topic) continue;
+    if (known.has(slugOf(topic))) {
+      repeats.push(topic);
+      continue;
+    }
+    known.add(slugOf(topic));
     id += 1;
     added.push({
       id,
       topic,
       name: topicName(id, topic),
+      ...(release && { release }),
       state: { status: 'waiting', attempts: 0 },
     });
   }
-  return added;
+  return { added, repeats };
 }
 
 // "007-the-sea.mp4" after "006-...". Names from cleaned videos count too, so none is used twice.

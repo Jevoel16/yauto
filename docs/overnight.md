@@ -1,6 +1,6 @@
 # Overnight videos
 
-I give Claude a list of topics before bed and watch the finished videos in the morning. Nothing reaches the upload queue until I approve that video.
+I give Claude a list of topics before bed and watch the finished videos in the morning. A video reaches the upload queue when I approve it, or right away when I asked to queue the whole list.
 
 ## Use it
 
@@ -14,6 +14,8 @@ where thunder comes from
 ```
 
 Without other wishes, a video is vertical, 60 to 80 seconds and in English. In the morning, say "show me the videos". For each one I approve it, ask for a change, or drop it. An approval also needs who can see the video and whether it's made for kids.
+
+To skip the review, say "queue these" with the topics. Claude asks once who can see them and whether they're made for kids, and each video goes to the queue folder as soon as it's done.
 
 A changed video is made again on the next run: say "continue the topics". The same words pick up a run that stopped halfway.
 
@@ -31,21 +33,26 @@ The `overnight` skill runs them on one topic at a time. The checker can send a v
 
 ## What stops a video from going out by itself
 
-- `topics approve` is the only step that copies a video to the queue, and it only accepts one that is ready to watch.
-- The skill runs it only after my yes to that video.
+- A topic without release choices stops at `review`. Only `topics approve` moves it on, and the skill runs that after my yes to the video.
+- A topic gets release choices only when I ask to queue its list.
 - [guard.ts](overnight/guard.ts) refuses commands from the three agents that name the queue, yauto or git. It catches mistakes. It can't stop a script written to get around it.
 
 ## The list
 
-It's in `video/out/topics.json`, next to the videos, and git ignores both. The states are in [state-machines.md](state-machines.md#overnight-topic).
+It's in `video/out/topics.json`, next to the videos, and git ignores both. Every topic stays on it for good, so the same subject is never made twice. The states are in [state-machines.md](state-machines.md#overnight-topic).
 
 ```powershell
 npm run dev -- topics
 npm run dev -- topics add topics.txt
+npm run dev -- topics add topics.txt public not-kids
 npm run dev -- topics redo 3 make the ending slower
 npm run dev -- topics drop 4
 npm run dev -- topics approve 1 public not-kids
 ```
+
+## Disk space
+
+The upload that deletes a video from the queue also deletes its folder in `video/out/`: art, voices, music, scripts, everything except `story.md` (a few KB), so later stories don't repeat it. That's one to two days after the video went out, when YouTube and Facebook both have it. Don't rename a video in the queue folder, or its working files stay.
 
 ## Install the agents
 

@@ -17,7 +17,7 @@ Read first:
 
 - `video/docs/video-skill.md`: "Story and storyboard", "Language" and "Writing for the voices". Its approval steps don't apply here, because the user judges the finished video instead.
 - `video/out/origin-of-obsidian/story.md`, if it's there. It's the format and the quality to match.
-- The first 10 lines of the other `video/out/*/story.md` files, so you don't repeat a plot, a character name or a closing line.
+- The first 10 lines of the other `video/out/*/story.md` files, so you don't repeat a plot, a character name or a closing line. They stay there after a video is released.
 
 The channel tells the origin of things like a Filipino alamat: a small invented legend, then the true reason. Unless the topic says otherwise:
 

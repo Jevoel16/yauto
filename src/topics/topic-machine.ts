@@ -7,6 +7,7 @@ export type TopicState =
   | { status: 'review' }
   | { status: 'failed'; attempts: number; error: string; note?: string }
   | { status: 'queued'; video: string }
+  | { status: 'released'; videoId: string }
   | { status: 'dropped' };
 
 export type TopicEvent =
@@ -16,6 +17,7 @@ export type TopicEvent =
   | { type: 'INTERRUPTED' }
   | { type: 'REDO'; note?: string }
   | { type: 'APPROVE'; video: string }
+  | { type: 'RELEASED'; videoId: string }
   | { type: 'DROP' };
 
 export const MAX_TOPIC_ATTEMPTS = 3;
@@ -31,6 +33,7 @@ export function canStart(state: TopicState): boolean {
     case 'making':
     case 'review':
     case 'queued':
+    case 'released':
     case 'dropped':
       return false;
   }
@@ -79,6 +82,9 @@ export function topicTransition(state: TopicState, event: TopicEvent): TopicStat
       if (event.type === 'DROP') return { status: 'dropped' };
       break;
     case 'queued':
+      if (event.type === 'RELEASED') return { status: 'released', videoId: event.videoId };
+      break;
+    case 'released':
     case 'dropped':
       break;
   }

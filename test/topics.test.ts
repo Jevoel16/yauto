@@ -4,8 +4,9 @@ import { access, mkdir, mkdtemp, readFile, readdir, utimes, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
+import { loadState, saveState } from '../src/queue/queue.ts';
 import { InvalidTransitionError } from '../src/queue/item-machine.ts';
-import { runTopics, startNext } from '../src/services/topics.ts';
+import { deleteReleased, runTopics, startNext } from '../src/services/topics.ts';
 import { topicTransition, type TopicEvent, type TopicState } from '../src/topics/topic-machine.ts';
 import { loadTopics, newTopics, nextQueueName, topicName } from '../src/topics/topics.ts';
 import { blockedReason } from '../docs/overnight/guard.ts';
@@ -35,6 +36,11 @@ const allowed: [TopicState, TopicEvent, TopicState][] = [
     { status: 'waiting', attempts: 0, note: 'old' },
   ],
   [{ status: 'review' }, { type: 'APPROVE', video: '1.mp4' }, { status: 'queued', video: '1.mp4' }],
+  [
+    { status: 'queued', video: '1.mp4' },
+    { type: 'RELEASED', videoId: 'v' },
+    { status: 'released', videoId: 'v' },
+  ],
   [{ status: 'waiting', attempts: 0 }, { type: 'DROP' }, { status: 'dropped' }],
   [{ status: 'failed', attempts: 1, error: 'x' }, { type: 'DROP' }, { status: 'dropped' }],
   [{ status: 'review' }, { type: 'DROP' }, { status: 'dropped' }],
@@ -61,6 +67,11 @@ test('a topic is only approved from review, and stops after 3 failures', () => {
     ],
     [{ status: 'queued', video: 'x' }, { type: 'REDO' }],
     [{ status: 'dropped' }, { type: 'START', at }],
+    [
+      { status: 'released', videoId: 'v' },
+      { type: 'START', at },
+    ],
+    [{ status: 'review' }, { type: 'RELEASED', videoId: 'v' }],
   ];
   for (const [from, event] of rejected) {
     assert.throws(() => topicTransition(from, event), InvalidTransitionError);
@@ -68,7 +79,11 @@ test('a topic is only approved from review, and stops after 3 failures', () => {
 });
 
 test('reads one topic per line and skips blanks and repeats', () => {
-  const first = newTopics('\uFEFFWhy the sea is salty\r\n\r\nwhy the SEA is salty\nFire', []);
+  const { added: first, repeats } = newTopics(
+    '\uFEFFWhy the sea is salty\r\n\r\nwhy the SEA is salty?, Taglish, 45 seconds\nFire',
+    [],
+  );
+  assert.deepEqual(repeats, ['why the SEA is salty?, Taglish, 45 seconds']);
   assert.deepEqual(
     first.map((t) => [t.id, t.name]),
     [
@@ -76,7 +91,7 @@ test('reads one topic per line and skips blanks and repeats', () => {
       [2, 'topic-02-fire'],
     ],
   );
-  assert.deepEqual(newTopics('fire\nGold', first), [
+  assert.deepEqual(newTopics('fire\nGold', first).added, [
     { id: 3, topic: 'Gold', name: 'topic-03-gold', state: { status: 'waiting', attempts: 0 } },
   ]);
 });
@@ -97,7 +112,7 @@ test('queue names continue after the highest number used', () => {
   assert.equal(nextQueueName([], 'topic-10-sea'), '001-sea');
 });
 
-async function setUp(topics: string) {
+async function setUp(topics: string, ...choices: string[]) {
   const dir = await mkdtemp(join(tmpdir(), 'yt-topics-'));
   const config = loadConfig({
     YT_CLIENT_ID: 'id',
@@ -108,7 +123,7 @@ async function setUp(topics: string) {
   await writeFile(join(dir, 'list.txt'), topics);
   const lines: string[] = [];
   const run = (...args: string[]) => runTopics(config, args, (line) => lines.push(line));
-  await run('add', join(dir, 'list.txt'));
+  await run('add', join(dir, 'list.txt'), ...choices);
   const states = async () => (await loadTopics(config.topicsDir)).map((t) => t.state.status);
   return { config, lines, run, states };
 }
@@ -120,6 +135,7 @@ async function finish(topicsDir: string, name: string, details: object) {
     await writeFile(join(folder, file), 'data');
   }
   await writeFile(join(folder, `${name}.json`), JSON.stringify(details));
+  await writeFile(join(folder, `${name}.srt`), '1\n00:00:00,000 --> 00:00:01,000\nHi\n');
   // Clearly after START, whatever the disk rounds times to.
   const later = new Date(Date.now() + 5000);
   await utimes(join(folder, `${name}.mp4`), later, later);
@@ -143,6 +159,7 @@ test('a video reaches the queue only on approval, with the choices made then', a
     '001-sea.json',
     '001-sea.mp4',
     '001-sea.png',
+    '001-sea.srt',
   ]);
   assert.deepEqual(JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8')), {
     title: 'The sea',
@@ -177,6 +194,31 @@ test('next refuses a topic in progress, then recovers one from a run that died',
   await run('fail', '2', 'no', 'voice');
   await run('next');
   assert.deepEqual(await states(), ['making', 'failed']);
+});
+
+test('a topic added with its choices is queued when it is made, and its files go after the upload', async () => {
+  const { config, run, states } = await setUp('Sea', 'public', 'not-kids');
+  await run('next');
+  await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea' });
+  await run('ready', '1');
+  assert.deepEqual(await states(), ['queued']);
+  const details = JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8'));
+  assert.deepEqual([details.privacy, details.madeForKids], ['public', false]);
+
+  const folder = join(config.topicsDir, 'topic-01-sea');
+  await saveState(config.queueDir, { '001-sea.mp4': { status: 'uploaded', videoId: 'v' } });
+  await deleteReleased(config, () => {});
+  assert.equal((await readdir(folder)).length, 5);
+
+  await saveState(config.queueDir, { '001-sea.mp4': { status: 'cleaned', videoId: 'v' } });
+  await deleteReleased(config, () => {});
+  assert.deepEqual(await readdir(folder), ['story.md']);
+  assert.deepEqual(await states(), ['released']);
+  assert.equal((await loadState(config.queueDir))['001-sea.mp4']?.status, 'cleaned');
+});
+
+test('choices for a list must be complete', async () => {
+  await assert.rejects(setUp('Sea', 'public'), /Usage/);
 });
 
 test('a redo passes on what to change', async () => {

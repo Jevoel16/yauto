@@ -36,6 +36,6 @@ To remove the task:
 schtasks /Delete /TN "Yauto upload" /F
 ```
 
-Don't schedule `subtitles`: read what it wrote before the upload runs.
+Don't schedule `subtitles`: read what it wrote before the upload runs. Overnight videos come with their own, made from the captions.
 
 Rebuild with `npm run build` after pulling changes.

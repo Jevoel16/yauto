@@ -19,6 +19,7 @@ import {
 } from '../queue/queue.ts';
 import { cleanUp } from './clean-up.ts';
 import { neededByFacebook } from './post-next.ts';
+import { deleteReleased } from './topics.ts';
 import { readSubtitles } from '../queue/subtitles.ts';
 import { addYouTubeSubtitles } from '../youtube/captions.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
@@ -55,6 +56,12 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
   const getToken = () => getAccessToken(config);
   const neededBy = (item: QueueItem) => neededByFacebook(config, item);
   await cleanUp({ queueDir: config.queueDir, items, state, apply, getToken, neededBy, log });
+  try {
+    await deleteReleased(config, log);
+  } catch (error) {
+    // Only disk space is at stake, so today's upload goes ahead.
+    log(`Warning: working files weren't deleted: ${(error as Error).message}`);
+  }
 
   const { ready, problems } = await findReady(items, state);
   const item = ready[0];

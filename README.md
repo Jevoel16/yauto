@@ -23,10 +23,10 @@ I make short animated stories for my channel. I built this so I can make a week 
 ## Features
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
-- Makes a list of topics into videos overnight, and keeps them out of the queue until I approve each one ([docs/overnight.md](docs/overnight.md)).
+- Makes a list of topics into videos overnight, and queues each one when I approve it, or right away if I asked for that ([docs/overnight.md](docs/overnight.md)).
 - Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
 - Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
-- Deletes the local video on a later run, once YouTube has finished processing it.
+- Deletes the local video and the files it was made from on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
 - A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against both monetization tiers, with buttons to upload the next video and retry a stuck one.

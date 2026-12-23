@@ -84,14 +84,15 @@ What must stay true:
 
 Owner: `src/topics/topic-machine.ts`. Stored in `<TOPICS_DIR>/topics.json`. How the run works is in [overnight.md](overnight.md).
 
-| State     | Data                             | Meaning                                        |
-| --------- | -------------------------------- | ---------------------------------------------- |
-| `waiting` | `attempts`, `note`?              | Made on the next run. `note` is what to change |
-| `making`  | `attempts`, `startedAt`, `note`? | The agents are working on it                   |
-| `review`  |                                  | Finished, waiting for my decision              |
-| `failed`  | `attempts`, `error`, `note`?     | Couldn't be made, or the run stopped           |
-| `queued`  | `video`                          | Approved and copied to the queue (final)       |
-| `dropped` |                                  | Not wanted (final)                             |
+| State      | Data                             | Meaning                                        |
+| ---------- | -------------------------------- | ---------------------------------------------- |
+| `waiting`  | `attempts`, `note`?              | Made on the next run. `note` is what to change |
+| `making`   | `attempts`, `startedAt`, `note`? | The agents are working on it                   |
+| `review`   |                                  | Finished, waiting for my decision              |
+| `failed`   | `attempts`, `error`, `note`?     | Couldn't be made, or the run stopped           |
+| `queued`   | `video`                          | Copied to the queue                            |
+| `released` | `videoId`                        | Uploaded, working files deleted (final)        |
+| `dropped`  |                                  | Not wanted (final)                             |
 
 | From                            | Event                                        | To                      |
 | ------------------------------- | -------------------------------------------- | ----------------------- |
@@ -101,6 +102,7 @@ Owner: `src/topics/topic-machine.ts`. Stored in `<TOPICS_DIR>/topics.json`. How 
 | `making`                        | `FAILED`                                     | `failed`                |
 | `making`                        | `INTERRUPTED` (still `making` after 3 hours) | `failed`                |
 | `review`                        | `APPROVE`                                    | `queued`                |
+| `queued`                        | `RELEASED` (the queue item is `cleaned`)     | `released`              |
 | `review` or `failed`            | `REDO`                                       | `waiting` (attempts 0)  |
 | `waiting`, `review` or `failed` | `DROP`                                       | `dropped`               |
 
@@ -108,9 +110,11 @@ Any other pair throws `InvalidTransitionError`.
 
 What must stay true:
 
-- `queued` is only reached from `review`, through `topics approve`. Approving sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
-- `READY` checks that the video, thumbnail, story and details exist, and that the video is newer than `startedAt`.
+- `queued` is only reached from `review`: through `topics approve`, or straight after `READY` for a topic added with its release choices. Queueing sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
+- `READY` checks that the video, thumbnail, subtitles, story and details exist, and that the video is newer than `startedAt`.
 - One topic is `making` at a time.
+- Topics are never removed from the file, so a subject can't be added twice.
+- Working files are only deleted on `queued → released`, after the queue has deleted the video.
 - The video is copied to the queue under a temporary name and renamed last, so an upload can't send half a file.
 
 ## Dashboard panel load
