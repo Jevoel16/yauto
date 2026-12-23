@@ -1,6 +1,7 @@
 //! Reads a scene file and turns it into a checked `Video`.
 
 use crate::anim::{Ease, Move, Pose};
+use crate::audio::{Track, sample_count};
 use crate::timeline::{self, Slot, Span, Wanted};
 use crate::transition::Transition;
 use crate::values::{Background, Canvas, Colour, Length, Scale};
@@ -15,6 +16,8 @@ pub struct Video {
     pub fps: u32,
     pub frames: u64,
     pub scenes: Vec<Scene>,
+    /// Sound from files. Speech is made later, by `voice::speak_all`.
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Debug)]
@@ -25,6 +28,18 @@ pub struct Scene {
     pub transition: Transition,
     pub background: Background,
     pub items: Vec<Item>,
+    pub voice: Option<Voice>,
+}
+
+/// A line read aloud. `start` is in scene seconds.
+#[derive(Debug, PartialEq)]
+pub struct Voice {
+    pub text: String,
+    /// Part of an installed voice's name. Empty takes the first one.
+    pub name: String,
+    pub rate: i32,
+    pub volume: f32,
+    pub start: f64,
 }
 
 #[derive(Debug)]
@@ -170,8 +185,34 @@ struct RawVideo {
     #[serde(default)]
     stretch: bool,
     background: Option<Background>,
+    audio: Option<RawAudio>,
     #[serde(default)]
     scenes: Vec<RawScene>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAudio {
+    file: String,
+    start: Option<Span>,
+    #[serde(rename = "loop")]
+    looped: Option<bool>,
+    volume: Option<f64>,
+    fade_in: Option<Span>,
+    fade_out: Option<Span>,
+    duck: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVoice {
+    text: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    rate: i32,
+    volume: Option<f64>,
+    start: Option<Span>,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +222,7 @@ struct RawScene {
     duration: Option<Span>,
     transition: Option<RawTransition>,
     background: Option<Background>,
+    voice: Option<RawVoice>,
     #[serde(default)]
     items: Vec<RawItem>,
 }
@@ -279,10 +321,17 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
     let frames = total_frames(duration.unwrap_or(raw.duration), raw.fps)?;
     let (slots, seconds) = lay_out(&raw, &labels, frames, duration.is_some())?;
 
+    let mut tracks = Vec::new();
+    if let Some(audio) = &raw.audio {
+        let track = check_audio(audio, frames, raw.fps, folder);
+        tracks.push(track.map_err(|e| format!("audio, {e}"))?);
+    }
+
     let mut scenes = Vec::with_capacity(raw.scenes.len());
     for (i, scene) in raw.scenes.into_iter().enumerate() {
         let slot = slots[i];
         let clock = Clock {
+            whole: "scene",
             fps: raw.fps,
             written: seconds[i],
             real: slot.frames as f64 / f64::from(raw.fps),
@@ -296,12 +345,15 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
             top: [0, 0, 0, 255],
             bottom: [0, 0, 0, 255],
         };
+        let voice = scene.voice.map(|v| check_voice(v, &clock)).transpose();
+        let voice = voice.map_err(|e| format!("{}, voice, {e}", labels[i]))?;
         scenes.push(Scene {
             label: labels[i].clone(),
             slot,
             transition: scene.transition.map_or(Transition::Fade, |t| t.kind),
             background: scene.background.or(raw.background).unwrap_or(black),
             items,
+            voice,
         });
     }
     Ok(Video {
@@ -309,7 +361,63 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
         fps: raw.fps,
         frames,
         scenes,
+        tracks,
     })
+}
+
+fn check_audio(raw: &RawAudio, frames: u64, fps: u32, folder: &Path) -> Result<Track, String> {
+    let seconds = frames as f64 / f64::from(fps);
+    let clock = Clock {
+        whole: "video",
+        fps,
+        written: seconds,
+        real: seconds,
+    };
+    let fade_in = clock.time("fade_in", raw.fade_in, 0.0)?;
+    let fade_out = clock.time("fade_out", raw.fade_out, 0.0)?;
+    Ok(Track {
+        label: "audio".into(),
+        file: folder.join(&raw.file),
+        skip: raw.start.map_or(0.0, |s| s.seconds(fps)),
+        looped: raw.looped.unwrap_or(true),
+        volume: volume(raw.volume)?,
+        duck: opacity("duck", raw.duck)?.unwrap_or(0.25),
+        start: 0,
+        end: sample_count(frames, fps),
+        fade_in,
+        fade_out,
+    })
+}
+
+fn check_voice(raw: RawVoice, clock: &Clock) -> Result<Voice, String> {
+    if raw.text.trim().is_empty() {
+        return Err("text: there is nothing to read".into());
+    }
+    if !(-10..=10).contains(&raw.rate) {
+        return Err(format!(
+            "rate: {} is out of range, use -10 (slow) to 10 (fast)",
+            raw.rate
+        ));
+    }
+    if raw.name.contains(['\n', '\r']) {
+        return Err("name: it must be on one line".into());
+    }
+    Ok(Voice {
+        start: clock.scaled(clock.time("start", raw.start, 0.0)?),
+        volume: volume(raw.volume)?,
+        text: raw.text,
+        name: raw.name,
+        rate: raw.rate,
+    })
+}
+
+fn volume(value: Option<f64>) -> Result<f32, String> {
+    match value.unwrap_or(1.0) {
+        v if (0.0..=4.0).contains(&v) => Ok(v as f32),
+        v => Err(format!(
+            "volume: {v} is out of range, use 0 to 4 (1 leaves it as it is)"
+        )),
+    }
 }
 
 fn total_frames(duration: Span, fps: u32) -> Result<u64, String> {
@@ -391,6 +499,8 @@ fn lay_out(
 
 /// Converts times written for one scene length to the length it really got.
 struct Clock {
+    /// What the times belong to, for error messages.
+    whole: &'static str,
     fps: u32,
     written: f64,
     real: f64,
@@ -401,8 +511,9 @@ impl Clock {
         let seconds = span.map_or(default, |s| s.seconds(self.fps));
         if seconds > self.written + 1e-6 {
             return Err(format!(
-                "{field}: {} s is past the end of the scene, which is {} s long",
+                "{field}: {} s is past the end of the {}, which is {} s long",
                 tidy(seconds),
+                self.whole,
                 tidy(self.written)
             ));
         }
@@ -647,7 +758,9 @@ fn locate(text: &str, error: &toml::de::Error) -> String {
     let Some(before) = error.span().and_then(|span| text.get(..span.start)) else {
         return message;
     };
-    let (mut scene, mut item) = (0, 0);
+    let mut scene = 0;
+    let mut item = 0;
+    let mut part = String::new();
     // The error may start on the header itself, so its whole line counts.
     let line_end = text[before.len()..]
         .find('\n')
@@ -655,15 +768,18 @@ fn locate(text: &str, error: &toml::de::Error) -> String {
     for line in text[..line_end].lines().map(str::trim) {
         if line.starts_with("[[scenes]]") {
             (scene, item) = (scene + 1, 0);
+            part = format!("scene {scene}: ");
         } else if line.starts_with("[[scenes.items]]") {
             item += 1;
+            part = format!("scene {scene}, item {item}: ");
+        } else if let Some(name) = line.strip_prefix("[scenes.") {
+            part = format!(
+                "scene {scene}, {}: ",
+                name.split(']').next().unwrap_or(name)
+            );
         }
     }
-    match (scene, item) {
-        (0, _) => message,
-        (_, 0) => format!("scene {scene}: {message}"),
-        _ => format!("scene {scene}, item {item}: {message}"),
-    }
+    part + &message
 }
 
 #[cfg(test)]
@@ -789,6 +905,32 @@ size = ["50%", 20]
             "{err}"
         );
         assert!(error("size = \"320x180\"", "size = \"big\"").starts_with("TOML parse error"));
+    }
+
+    #[test]
+    fn reads_audio_and_voice() {
+        let audio =
+            "[audio]\nfile = \"song.mp3\"\nstart = 2\nfade_out = 1.5\n[[scenes]]\nname = \"one\"";
+        let voice = "[scenes.voice]\ntext = \"Hi\"\nstart = 0.5\n[[scenes]]\nname = \"two\"";
+        let text = TWO
+            .replace("[[scenes]]\nname = \"one\"", audio)
+            .replace("[[scenes]]\nname = \"two\"", voice);
+        let video = parse(&text, Path::new("clips"), Some(Span::Seconds(7.0))).unwrap();
+        let track = &video.tracks[0];
+        assert_eq!(
+            (track.end, track.skip, track.fade_out, track.looped),
+            (336_000, 2.0, 1.5, true)
+        );
+        assert_eq!(video.scenes[0].voice.as_ref().unwrap().start, 1.0);
+        let err = read(&text.replace("fade_out = 1.5", "fade_out = 4")).unwrap_err();
+        assert_eq!(
+            err,
+            "audio, fade_out: 4 s is past the end of the video, which is 3.5 s long"
+        );
+        let err = read(&text.replace("start = 0.5\n[[", "speed = 1\n[[")).unwrap_err();
+        assert!(err.starts_with("scene 1, voice: TOML parse error"), "{err}");
+        let err = read(&text.replace("start = 0.5\n[[", "rate = 11\n[[")).unwrap_err();
+        assert!(err.starts_with("scene 1 \"one\", voice, rate: 11"), "{err}");
     }
 
     #[test]

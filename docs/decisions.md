@@ -36,6 +36,17 @@
 - Choice: look at the item's moves, draw the text at the largest scale it reaches and shrink from there.
 - Trade-off: a bigger picture in memory for items that grow a lot.
 
+## Sound is mixed here, not in FFmpeg filters
+- Problem: the track has to be exactly as long as the video, with music that gets quieter around speech.
+- Options: an FFmpeg filter graph, or decode to samples and mix them in Rust.
+- Choice: mix in Rust, in blocks of 480 samples. Length is a sample count, and fades and ducking are small functions with tests.
+- Trade-off: the mix is written to a temporary file first, about 11 MB per minute.
+
+## Speech goes through Windows PowerShell
+- Problem: the built-in voices are a Windows API, and calling it from Rust needs another crate.
+- Choice: start `powershell.exe` with a fixed script (`src/speak.ps1`) and send the text on stdin. The text is never part of a command, so it can't run as one.
+- Trade-off: about a second per line, and only the older desktop voices are available.
+
 ## videogen reads sprite specs itself
 - Problem: sprites are made with spritegen, as TOML.
 - Options: depend on the spritegen crate, run `spritegen.exe`, or read the format here.

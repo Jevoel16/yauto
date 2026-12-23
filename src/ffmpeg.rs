@@ -1,9 +1,10 @@
 //! Everything that starts FFmpeg. Arguments are passed as a list, never through a shell.
 
+use crate::audio::RATE;
 use crate::scene::Video;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::thread::JoinHandle;
 
 pub const SETTING: &str = "VIDEOGEN_FFMPEG";
@@ -56,10 +57,18 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    pub fn start(tools: &Tools, video: &Video, out: &Path) -> Result<Self, String> {
+    /// `sound` is a raw PCM file written by `audio::mix`.
+    pub fn start(
+        tools: &Tools,
+        video: &Video,
+        sound: Option<&Path>,
+        out: &Path,
+    ) -> Result<Self, String> {
         let size = format!("{}x{}", video.canvas.width, video.canvas.height);
         let fps = video.fps.to_string();
-        let mut child = Command::new(&tools.ffmpeg)
+        let rate = RATE.to_string();
+        let mut command = Command::new(&tools.ffmpeg);
+        command
             .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
             .args([
                 "-f",
@@ -71,7 +80,14 @@ impl Encoder {
                 "-framerate",
                 &fps,
             ])
-            .args(["-i", "pipe:0"])
+            .args(["-i", "pipe:0"]);
+        if let Some(sound) = sound {
+            command
+                .args(["-f", "s16le", "-ar", &rate, "-ac", "2", "-i"])
+                .arg(sound)
+                .args(["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"]);
+        }
+        let mut child = command
             .args([
                 "-vf",
                 "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
@@ -93,15 +109,7 @@ impl Encoder {
             .spawn()
             .map_err(|e| format!("couldn't start {}: {e}", tools.ffmpeg.display()))?;
         let stdin = child.stdin.take().ok_or("couldn't open FFmpeg's input")?;
-        let mut stderr = child
-            .stderr
-            .take()
-            .ok_or("couldn't open FFmpeg's error output")?;
-        let errors = std::thread::spawn(move || {
-            let mut text = Vec::new();
-            let _ = stderr.read_to_end(&mut text);
-            String::from_utf8_lossy(&text).trim().to_owned()
-        });
+        let errors = collect_errors(&mut child)?;
         Ok(Encoder {
             child,
             stdin,
@@ -125,6 +133,96 @@ impl Encoder {
             return Err(format!("FFmpeg failed ({status}): {errors}"));
         }
         sent
+    }
+}
+
+/// Reads FFmpeg's messages on the side, so a full pipe can't block it.
+fn collect_errors(child: &mut Child) -> Result<JoinHandle<String>, String> {
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or("couldn't open FFmpeg's error output")?;
+    Ok(std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = stderr.read_to_end(&mut text);
+        String::from_utf8_lossy(&text).trim().to_owned()
+    }))
+}
+
+/// An FFmpeg process that decodes a file to raw data on stdout.
+pub struct Reader {
+    child: Child,
+    stdout: ChildStdout,
+    errors: Option<JoinHandle<String>>,
+}
+
+impl Reader {
+    /// Stereo 32-bit float samples at `RATE`, from `skip` seconds into the file.
+    pub fn sound(tools: &Tools, file: &Path, skip: f64) -> Result<Self, String> {
+        let rate = RATE.to_string();
+        let output = ["-map", "0:a:0", "-ac", "2", "-ar", &rate, "-f", "f32le"];
+        Reader::start(tools, file, skip, &output)
+    }
+
+    fn start(tools: &Tools, file: &Path, skip: f64, output: &[&str]) -> Result<Self, String> {
+        if !file.is_file() {
+            return Err(format!("couldn't find {}", file.display()));
+        }
+        let mut child = Command::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            // Only local files: a playlist can't make FFmpeg open the network.
+            .args([
+                "-protocol_whitelist",
+                "file,pipe",
+                "-ss",
+                &skip.to_string(),
+                "-i",
+            ])
+            .arg(file)
+            .args(output)
+            .arg("pipe:1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("couldn't start {}: {e}", tools.ffmpeg.display()))?;
+        let stdout = child.stdout.take().ok_or("couldn't open FFmpeg's output")?;
+        let errors = Some(collect_errors(&mut child)?);
+        Ok(Reader {
+            child,
+            stdout,
+            errors,
+        })
+    }
+
+    /// Fills as much of `buffer` as the file has left and returns how much that was.
+    pub fn read(&mut self, buffer: &mut [u8]) -> Result<usize, String> {
+        let mut filled = 0;
+        while filled < buffer.len() {
+            match self.stdout.read(&mut buffer[filled..]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        if filled < buffer.len()
+            && let Some(errors) = self.errors.take()
+        {
+            let status = self.child.wait().map_err(|e| e.to_string())?;
+            let errors = errors.join().unwrap_or_default();
+            if !status.success() {
+                return Err(format!("FFmpeg couldn't read it: {errors}"));
+            }
+        }
+        Ok(filled)
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 

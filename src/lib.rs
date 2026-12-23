@@ -1,4 +1,5 @@
 pub mod anim;
+pub mod audio;
 pub mod ffmpeg;
 pub mod image;
 pub mod render;
@@ -9,3 +10,4 @@ pub mod text;
 pub mod timeline;
 pub mod transition;
 pub mod values;
+pub mod voice;

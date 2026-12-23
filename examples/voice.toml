@@ -1,0 +1,90 @@
+# 14 seconds, vertical, with a Windows voice over quiet music.
+# `videogen check` prints how long each line of speech is.
+size = "vertical"
+fps = 30
+duration = 14
+background = "#f4ead5"
+
+[audio]
+file = "assets/tune.ogg"
+volume = 0.6
+duck = 0.25
+fade_in = 0.5
+fade_out = 2
+
+[[scenes]]
+name = "question"
+duration = 5
+
+[scenes.voice]
+text = "How long is a video? It's always a whole number of frames."
+name = "Zira"
+start = 0.6
+
+[[scenes.items]]
+type = "text"
+text = "How long\nis a video?"
+align = "left"
+anchor = "left"
+at = ["9%", "36%"]
+font_size = "8%"
+colour = "#1b3b2f"
+fade_in = 0.4
+
+[[scenes.items]]
+type = "text"
+text = "A whole number\nof frames."
+align = "left"
+anchor = "left"
+at = ["9%", "56%"]
+font_size = "4.6%"
+colour = "#b5452b"
+start = 2.2
+fade_in = 0.4
+
+[[scenes]]
+name = "answer"
+duration = 6
+background = "#1b3b2f"
+transition = { type = "slide-up", duration = 0.5 }
+
+[scenes.voice]
+text = "Thirty frames a second, for fourteen seconds, makes four hundred and twenty."
+name = "Zira"
+start = 0.7
+
+[[scenes.items]]
+type = "text"
+text = "30 × 14"
+at = ["50%", "38%"]
+font_size = "9%"
+colour = "#f4ead5"
+start = 0.7
+fade_in = 0.4
+
+[[scenes.items]]
+type = "text"
+text = "420"
+at = ["50%", "54%"]
+font_size = "17%"
+colour = "#e9a03b"
+scale = 0
+moves = [{ start = 3.4, end = 4.0, ease = "back", to = { scale = 1 } }]
+
+[[scenes]]
+name = "end"
+transition = { type = "fade", duration = 0.5 }
+
+[scenes.voice]
+text = "Not one more."
+name = "Zira"
+start = 0.7
+
+[[scenes.items]]
+type = "text"
+text = "Not one more."
+at = ["50%", "46%"]
+font_size = "5.6%"
+colour = "#1b3b2f"
+start = 0.6
+fade_in = 0.4

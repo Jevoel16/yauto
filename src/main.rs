@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use videogen::audio::Speech;
 use videogen::ffmpeg::{self, Encoder, Tools};
 use videogen::render::{Renderer, check_assets};
 use videogen::scene::{self, Video};
 use videogen::timeline::{Span, show_seconds};
-use videogen::{image, values};
+use videogen::{audio, image, values, voice};
 
 const USAGE: &str = "\
 Usage:
@@ -12,6 +13,7 @@ Usage:
   videogen frame  <scene.toml> -o <out.png> --at T      [--duration T]   one frame
   videogen render <scene.toml> -o <out.mp4>             [--duration T]
   videogen presets                                      list the size names
+  videogen voices                                       list the installed voices
 
 T is seconds (7.5) or frames (225f). --duration replaces the length in the file
 and stretches every scene to fit it.";
@@ -36,7 +38,11 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
-    match parse_args(raw).and_then(run) {
+    let result = match raw[0].as_str() {
+        "voices" => voice::list().map(|voices| println!("{voices}")),
+        _ => parse_args(raw).and_then(run),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("error: {message}");
@@ -115,10 +121,21 @@ fn summary(video: &Video) -> String {
 
 fn check(video: &Video) -> Result<(), String> {
     check_assets(video)?;
+    let speeches = voice::speak_all(video)?;
     println!("ok: {}, {} scene(s)", summary(video), video.scenes.len());
+    let mut lengths = speeches.iter().map(|s| s.samples.len() as u64);
     for scene in &video.scenes {
+        let spoken = match scene.voice.as_ref().and_then(|_| lengths.next()) {
+            Some(samples) => {
+                format!(
+                    ", {:.2} s of speech",
+                    samples as f64 / f64::from(audio::RATE)
+                )
+            }
+            None => String::new(),
+        };
         println!(
-            "  {}: {} to {} s, {} frames",
+            "  {}: {} to {} s, {} frames{spoken}",
             scene.label,
             show_seconds(scene.slot.start, video.fps),
             show_seconds(scene.slot.end(), video.fps),
@@ -155,9 +172,13 @@ fn frame(video: &Video, out: &Path, at: Option<Span>) -> Result<(), String> {
 fn render(video: &Video, out: &Path) -> Result<(), String> {
     let tools = ffmpeg::find()?;
     check_assets(video)?;
+    let speeches = voice::speak_all(video)?;
     // A failed render must not leave a half-written file under the real name.
     let part = out.with_extension("part.mp4");
-    let result = encode(video, &tools, &part).and_then(|()| verify(video, &tools, &part));
+    let sound = out.with_extension("part.pcm");
+    let result = encode(video, &tools, &speeches, &part, &sound)
+        .and_then(|()| verify(video, &speeches, &tools, &part));
+    let _ = std::fs::remove_file(&sound);
     let measured = match result {
         Ok(measured) => measured,
         Err(message) => {
@@ -167,15 +188,34 @@ fn render(video: &Video, out: &Path) -> Result<(), String> {
     };
     std::fs::rename(&part, out).map_err(|e| format!("couldn't write {}: {e}", out.display()))?;
     println!("wrote {} ({})", out.display(), summary(video));
+    let heard = match measured.audio_seconds {
+        Some(seconds) => format!("{seconds} s of sound"),
+        None => "no sound".into(),
+    };
     println!(
-        "measured: {} frames, {} s of video",
+        "measured: {} frames, {} s of video, {heard}",
         measured.frames, measured.video_seconds
     );
     Ok(())
 }
 
-fn encode(video: &Video, tools: &Tools, part: &Path) -> Result<(), String> {
-    let mut encoder = Encoder::start(tools, video, part)?;
+fn has_sound(video: &Video, speeches: &[Speech]) -> bool {
+    !video.tracks.is_empty() || !speeches.is_empty()
+}
+
+fn encode(
+    video: &Video,
+    tools: &Tools,
+    speeches: &[Speech],
+    part: &Path,
+    sound: &Path,
+) -> Result<(), String> {
+    let mixed = has_sound(video, speeches).then_some(sound);
+    if let Some(sound) = mixed {
+        let samples = audio::sample_count(video.frames, video.fps);
+        audio::mix(tools, &video.tracks, speeches, samples, sound)?;
+    }
+    let mut encoder = Encoder::start(tools, video, mixed, part)?;
     let mut renderer = Renderer::new(video);
     let mut send = || -> Result<(), String> {
         for n in 0..video.frames {
@@ -192,14 +232,25 @@ fn encode(video: &Video, tools: &Tools, part: &Path) -> Result<(), String> {
 }
 
 /// Reads the finished file back, so "exact" is measured and not assumed.
-fn verify(video: &Video, tools: &Tools, file: &Path) -> Result<ffmpeg::Measured, String> {
+fn verify(
+    video: &Video,
+    speeches: &[Speech],
+    tools: &Tools,
+    file: &Path,
+) -> Result<ffmpeg::Measured, String> {
     let measured = ffmpeg::measure(tools, file)?;
     let wanted = video.frames as f64 / f64::from(video.fps);
-    if measured.frames != video.frames || (measured.video_seconds - wanted).abs() > 1e-3 {
+    let off = |seconds: f64| (seconds - wanted).abs() > 1e-3;
+    let sound_ok = match measured.audio_seconds {
+        Some(seconds) => !off(seconds),
+        None => !has_sound(video, speeches),
+    };
+    if measured.frames != video.frames || off(measured.video_seconds) || !sound_ok {
         return Err(format!(
-            "the file came out as {} frames and {} s instead of {}",
+            "the file came out as {} frames, {} s of video and {:?} s of sound instead of {}",
             measured.frames,
             measured.video_seconds,
+            measured.audio_seconds,
             summary(video)
         ));
     }

@@ -56,7 +56,9 @@ fn check_describes_the_example() {
 fn check_accepts_every_example() {
     for entry in std::fs::read_dir("examples").unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "toml") {
+        // Voice-over needs a Windows voice, which has its own test below.
+        let speaks = path.file_stem().is_some_and(|name| name == "voice");
+        if path.extension().is_some_and(|e| e == "toml") && !speaks {
             assert!(ok(&["check", path.to_str().unwrap()]).starts_with("ok: "));
         }
     }
@@ -171,4 +173,84 @@ fn rendered_files_have_the_exact_length() {
 fn a_twenty_minute_file_has_the_exact_length() {
     let dir = TempDir::new("long");
     assert_length(&dir, 30, "1200", 36_000);
+}
+
+/// Decoded samples per channel, and the length the file claims.
+fn probe_sound(file: &str) -> (usize, f64) {
+    let tools = videogen::ffmpeg::find().unwrap();
+    let decoded = Command::new(&tools.ffmpeg)
+        .args([
+            "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-",
+        ])
+        .output()
+        .unwrap();
+    let measured = videogen::ffmpeg::measure(&tools, Path::new(file)).unwrap();
+    (decoded.stdout.len() / 2, measured.audio_seconds.unwrap())
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn music_is_trimmed_and_looped_to_the_exact_length() {
+    let dir = TempDir::new("music");
+    let tune = std::env::current_dir()
+        .unwrap()
+        .join("examples/assets/tune.ogg");
+    for (fps, duration, frames) in [
+        (24, "0.5", 12u64),
+        (24, "\"175f\"", 175),
+        (30, "7.3", 219),
+        (60, "7.3", 438),
+        (30, "60", 1800),
+    ] {
+        let spec = dir.file("music.toml");
+        let text = format!(
+            "size = \"64x64\"\nfps = {fps}\nduration = {duration}\n[audio]\nfile = '{}'\n\
+             start = 1.5\nfade_out = 0.4\n[[scenes]]\n",
+            tune.display()
+        );
+        std::fs::write(&spec, text).unwrap();
+        let out = dir.file("music.mp4");
+        ok(&["render", &spec, "-o", &out]);
+        let (samples, seconds) = probe_sound(&out);
+        assert_eq!(
+            samples as u64,
+            frames * 48_000 / fps,
+            "{duration} at {fps} fps"
+        );
+        assert!(
+            (seconds - frames as f64 / fps as f64).abs() < 1e-3,
+            "{duration}: {seconds}"
+        );
+        assert_eq!(probe(&out).0, frames);
+        assert!(!Path::new(&out).with_extension("part.pcm").exists());
+    }
+}
+
+#[test]
+#[ignore = "needs a Windows voice"]
+fn speech_has_to_fit_its_scene() {
+    let dir = TempDir::new("speech");
+    let spec = dir.file("speech.toml");
+    let write = |duration: f64, voice: &str| {
+        let text = format!(
+            "size = \"64x64\"\nfps = 30\nduration = {duration}\n[[scenes]]\nname = \"talk\"\n\
+             [scenes.voice]\nname = \"{voice}\"\ntext = \"One, two, three, four, five, six, seven.\"\n"
+        );
+        std::fs::write(&spec, text).unwrap();
+    };
+    write(1.0, "");
+    let text = error(&["check", &spec]);
+    assert!(
+        text.contains("scene 1 \"talk\", voice: the speech is "),
+        "{text}"
+    );
+    assert!(text.contains("but the scene is 1.00 s"), "{text}");
+    write(9.0, "");
+    assert!(ok(&["check", &spec]).contains(" s of speech"));
+    write(9.0, "Nobody");
+    let text = error(&["check", &spec]);
+    assert!(
+        text.contains("name: \"Nobody\": no installed voice matches it"),
+        "{text}"
+    );
 }

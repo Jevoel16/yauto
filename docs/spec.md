@@ -69,8 +69,44 @@ Each `[[scenes]]` entry plays after the one before.
 | `duration` | Length, including its transitions. Leave it out to fill the rest |
 | `background` | Replaces the video's background |
 | `transition` | How this scene arrives: `{ type = "fade", duration = 0.5 }`. Not on the first scene |
+| `voice` | A line read aloud, see Sound |
 
 Transition types: `fade`, `black` (down to black and up again), `slide-left`, `slide-right`, `slide-up`, `slide-down`, `wipe-left`, `wipe-right`.
+
+## Sound
+
+Without `audio` or `voice` the video has no sound track. Both can be used together.
+
+### Music or a recorded voice
+
+```toml
+[audio]
+file = "song.mp3"   # anything FFmpeg can read
+start = 12          # where in the file to begin, default 0
+loop = true         # start again when it runs out, default true
+volume = 0.8        # 0 to 4, default 1
+fade_in = 0.5
+fade_out = 2
+duck = 0.25         # volume left while a voice-over speaks, 0 to 1
+```
+
+The file is trimmed or looped to the exact length of the video. A loop starts again from `start`. With `loop = false` the rest is silent, which suits a recorded voice. Set `duck = 1` to keep the music at full volume under speech.
+
+### Voice-over
+
+```toml
+[[scenes]]
+duration = 5
+
+[scenes.voice]
+text = "Text to read aloud."
+name = "Zira"       # part of a name from `videogen voices`, default the first one
+rate = 0            # -10 (slow) to 10 (fast)
+start = 0.5         # scene seconds, default 0
+volume = 1
+```
+
+The speech is made on your PC with the voices built into Windows. `videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
 
 ## Items
 
