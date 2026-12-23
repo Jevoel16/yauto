@@ -136,7 +136,7 @@ Every line with a `text` is then read by Gemini. A line can have its own `name` 
 2. Run `videogen narrate scene.toml`. It sends each line's text and style to Google and saves the sound in a `voices` folder next to the scene file.
 3. Use `check` and `render` as usual. They only read the saved files, so they work offline.
 
-A line is made once. Changing its words, voice or style makes a new one, and nothing else is requested again. When the limit runs out, the lines so far are kept and the next run continues. On Google's free tier, the text can be used to improve Google's products.
+A line is made once. Changing its words, voice or style makes a new one, and nothing else is requested again. When the limit runs out, the lines so far are kept and the next run continues. Google decides whether a key is free: it is while its project has no billing account linked, which the "Billing Tier" column at https://aistudio.google.com/projects shows. A free project that reaches its limit gets an error, not a bill. On Google's free tier, the text can be used to improve Google's products.
 
 ## Footage
 
