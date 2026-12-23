@@ -46,3 +46,10 @@
 - Options: Express or a frontend framework, or `node:http` serving one HTML page and four JSON routes.
 - Choice: `node:http` and plain browser JavaScript. It's one page that reads the same services the CLI uses, so no new dependency or build step.
 - Trade-off: routing and body parsing are written by hand in `src/web/server.ts`. If the dashboard grows past a few pages, a framework would be worth it.
+
+## The video maker lives in this repo
+
+- Problem: I make videos with videogen and upload them with yauto, but switching between two projects for one video is slow.
+- Options: keep two repos, rewrite videogen in TypeScript, or put it here as its own folder.
+- Choice: `video/` holds videogen with its full history. It stays a separate Rust program with its own tests and CI job. The two only share the queue folder: videogen's output is an MP4, a `.json` and a thumbnail, the same files I could add by hand.
+- Trade-off: two languages in one repo. Working on the uploader doesn't need Rust, and working on videos doesn't need Node.

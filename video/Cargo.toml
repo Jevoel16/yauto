@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Renders text scene files to MP4 videos of an exact length."
-license-file = "LICENSE"
-repository = "https://github.com/Jevoel16/videogen"
+license-file = "../LICENSE"
+repository = "https://github.com/Jevoel16/yauto"
 publish = false
 
 [dependencies]

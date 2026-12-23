@@ -32,6 +32,8 @@ In scope: the code in this repository.
 Out of scope:
 
 - Your own Google OAuth client and tokens on your machine (keep them private; they never belong in the repo)
+- Scene files and folders in `video/` that an attacker already controls. videogen is a local tool, and only `videogen narrate` uses the network, to send narration text to Google when a key is saved
+- Bugs in FFmpeg, Kokoro, VoxCPM2 or llama.cpp themselves, which you install separately
 - Reports from automated scanners with no working proof
 - Social engineering, physical attacks and denial of service
 

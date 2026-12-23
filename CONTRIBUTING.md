@@ -31,6 +31,15 @@ Follow Getting Started in the [README](README.md#getting-started).
   npm test
   ```
 
+  For changes in `video/`, run these there instead:
+
+  ```bash
+  cargo fmt --check
+  cargo clippy --all-targets -- -D warnings
+  cargo test
+  cargo test -- --ignored   # needs FFmpeg and a Windows voice
+  ```
+
 - Add a test for every bug fix and every new function with logic.
 - Update the README in the same pull request if your change affects it (setup, features, screenshots, tech stack).
 - Keep the pull request to one change, and fill in the pull request template.
