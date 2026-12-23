@@ -113,7 +113,7 @@ npm run dev -- shorts videos\frieren-recap.mp4 1:20 2:05
 
 `dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
 
-Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`). `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
+Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
 
 <details>
 <summary>Scripts</summary>

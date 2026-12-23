@@ -54,6 +54,19 @@ test('rejects tags over 500 characters in total', () => {
   assert.equal(parseMetadata({ title: 'a', tags }, now).ok, false);
 });
 
+test('rejects unknown settings, so a misspelled privacy never goes out as public', () => {
+  for (const extra of [{ privacyStatus: 'private' }, { publishat: '2026-12-10T18:00Z' }]) {
+    const result = parseMetadata({ title: 'a', ...extra }, now);
+    assert.ok(!result.ok && result.errors.join().includes(Object.keys(extra)[0]!));
+  }
+  assert.equal(parseMetadata({ title: 'a', privacy: null }, now).ok, false);
+});
+
+test('rejects a publishAt day that does not exist', () => {
+  assert.equal(parseMetadata({ title: 'a', publishAt: '2027-02-30T18:00:00Z' }, now).ok, false);
+  assert.equal(parseMetadata({ title: 'a', publishAt: '2028-02-29T18:00:00Z' }, now).ok, true);
+});
+
 test('rejects non-objects', () => {
   assert.equal(parseMetadata([], now).ok, false);
   assert.equal(parseMetadata(null, now).ok, false);
