@@ -71,6 +71,7 @@ Each `[[scenes]]` entry plays after the one before.
 | `transition` | How this scene arrives: `{ type = "fade", duration = 0.5 }`. Not on the first scene |
 | `voice` | A line read aloud, see Sound |
 | `clip` | A video file behind the items, see Footage |
+| `camera` | Moves the view over the items, see Camera |
 
 Transition types: `fade`, `black` (down to black and up again), `slide-left`, `slide-right`, `slide-up`, `slide-down`, `wipe-left`, `wipe-right`.
 
@@ -130,6 +131,18 @@ The clip is resampled to the video's `fps` and fills the scene's exact frame cou
 
 Clips made by an AI video service work the same way once they're saved to disk. [footage-services.md](footage-services.md) compares a few.
 
+## Camera
+
+```toml
+[scenes.camera]
+scale = 1.2                                    # zoom, default 1
+moves = [{ start = 0, end = 4, to = { scale = 1, at = ["55%", "50%"], rotate = 3 } }]
+```
+
+`at` is the point in the middle of the view. Moves work as they do on items. The camera affects items only: the background and clips stay still.
+
+`depth` on an item sets how much the camera affects it. `1` is the default, `0` pins it to the screen, and values in between look further away. Pixel art needs `depth = 0` when the camera zooms or turns.
+
 ## Items
 
 Each `[[scenes.items]]` is drawn on top of the ones before it. Times count from the start of the scene.
@@ -145,10 +158,13 @@ Each `[[scenes.items]]` is drawn on top of the ones before it. Times count from 
 | `scale` | One number, or `[across, down]`. Grows from the anchor |
 | `rotate` | Degrees, clockwise, around the anchor |
 | `moves` | Changes over time, see below |
+| `copies` | Draws it many times, see Copies |
+| `glow`, `shadow`, `blur` | Soft edges, see Glow, shadow and blur |
+| `depth` | How much the camera affects it, see Camera |
 
 | Type | Its own fields |
 |---|---|
-| `text` | `text`, `font_size` (default `"8%"`), `colour`, `font`, `align` (`left`, `center`, `right`) for several lines, `wrap` (width to break lines at) |
+| `text` | `text`, `font_size` (default `"8%"`), `colour`, `font`, `align` (`left`, `center`, `right`) for several lines, `wrap` (width to break lines at), `typing`, `cursor`, `count` (see Typing and counting) |
 | `rect` | `size = [width, height]`, `colour`, `radius` for round corners |
 | `circle` | `radius`, `colour` |
 | `image` | `file` (PNG), `width`. The height follows the image |
@@ -165,9 +181,52 @@ moves = [
 ]
 ```
 
-A move goes from wherever the item is to the values in `to`: `at`, `scale`, `rotate`, `opacity`. The item's own fields are where it begins. Moves run in order and can't overlap; put everything that changes at once in one `to`.
+A move goes from wherever the item is to the values in `to`: `at`, `scale`, `rotate`, `opacity`. The item's own fields are where it begins. Two moves can run at the same time as long as they change different things, such as one for the position and one for the size.
+
+The position can also follow a line or a circle. Use one of these in `to` instead of `at`:
+
+- `path = [["30%", "20%"], ["60%", "70%"], ["90%", "50%"]]` follows a smooth curve through the points at an even speed.
+- `orbit = { around = ["50%", "50%"], turns = 0.5 }` goes around a point. One turn is a full circle, and a negative number goes anticlockwise.
+
+`repeat = 4` plays a move four times between its start and end. With `yoyo = true` it goes there and back each time.
 
 `ease` is `in-out` (default), `linear`, `in`, `out` or `back` (goes a little too far, then settles).
+
+### Typing and counting
+
+```toml
+text = "Make me a video."
+typing = 1.4              # seconds to type it all
+cursor = "#e9a03b"        # optional, a bar that shows while typing
+```
+
+```toml
+text = "{} frames"        # {} is replaced by the number
+count = { from = 0, to = 1800, start = 0.5, end = 2, ease = "out", decimals = 0, commas = true }
+```
+
+Typing starts at the item's `start`. While a number counts, every digit is equally wide so the text doesn't shake.
+
+### Copies
+
+```toml
+type = "circle"
+at = ["50%", "20%"]
+radius = 14
+copies = { count = 24, turn = 15, around = ["50%", "50%"], delay = 0.02 }
+```
+
+`step = [40, 0]` moves each copy a bit further, `turn` rotates each one further around the point `around` (default the centre), and `delay` starts each one later. Every copy follows the same moves, so one dot that flies outwards becomes a ring. Up to 1000 copies.
+
+### Glow, shadow and blur
+
+```toml
+glow = { blur = 60 }                                      # in the item's own colour, or set colour
+shadow = { blur = 50, offset = [0, 30], colour = "#00000066" }
+blur = 120                                                # blurs the item itself
+```
+
+`glow = {}` and `shadow = {}` use sensible defaults. A large blurred circle behind everything makes a soft light. Text that types or counts can't have these, and pixel art can't be blurred.
 
 ### Pixel art
 

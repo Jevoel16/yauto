@@ -5,6 +5,7 @@ pub mod footage;
 pub mod image;
 pub mod render;
 pub mod scene;
+pub mod soft;
 pub mod sprite;
 pub mod stage;
 pub mod text;

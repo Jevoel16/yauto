@@ -1,6 +1,6 @@
 //! Reads a scene file and turns it into a checked `Video`.
 
-use crate::anim::{Ease, Move, Pose};
+use crate::anim::{Ease, Move, Pose, Route};
 use crate::audio::{Track, sample_count};
 use crate::timeline::{self, Slot, Span, Wanted};
 use crate::transition::Transition;
@@ -28,8 +28,16 @@ pub struct Scene {
     pub transition: Transition,
     pub background: Background,
     pub items: Vec<Item>,
+    /// `at` is the canvas point in the middle of the view, `scale` the zoom.
+    pub camera: Camera,
     pub voice: Option<Voice>,
     pub clip: Option<Clip>,
+}
+
+#[derive(Debug)]
+pub struct Camera {
+    pub base: Pose,
+    pub moves: Vec<Move>,
 }
 
 /// Footage behind the items. `skip` and `length` are seconds in the file.
@@ -85,6 +93,84 @@ pub struct Item {
     pub fade_out: f64,
     pub base: Pose,
     pub moves: Vec<Move>,
+    pub copies: Copies,
+    /// How much the camera affects it: 0 not at all, 1 fully.
+    pub depth: f32,
+    /// Glow and shadow, drawn under the item.
+    pub halos: Vec<Halo>,
+    pub blur: f32,
+}
+
+/// The same item drawn several times, each one moved, turned and started a bit further.
+#[derive(Debug, PartialEq)]
+pub struct Copies {
+    pub count: u32,
+    pub step: [f32; 2],
+    pub turn: f32,
+    pub around: [f32; 2],
+    pub delay: f64,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Halo {
+    pub blur: f32,
+    pub offset: [f32; 2],
+    pub colour: [u8; 4],
+}
+
+/// What changes the text itself while it's on screen.
+#[derive(Debug, PartialEq)]
+pub enum Live {
+    Still,
+    /// Appears one character at a time over this many seconds.
+    Typing {
+        seconds: f64,
+        cursor: Option<[u8; 4]>,
+    },
+    Count(Count),
+}
+
+/// Replaces `{}` in the text. Times are scene seconds.
+#[derive(Debug, PartialEq)]
+pub struct Count {
+    pub from: f64,
+    pub to: f64,
+    pub start: f64,
+    pub end: f64,
+    pub ease: Ease,
+    pub decimals: usize,
+    pub commas: bool,
+}
+
+impl Count {
+    pub fn text(&self, template: &str, t: f64) -> String {
+        let p = self
+            .ease
+            .apply(crate::anim::progress(self.start, self.end, t));
+        let value = self.from + (self.to - self.from) * f64::from(p);
+        let number = format!("{value:.*}", self.decimals);
+        template.replace(
+            "{}",
+            &if self.commas {
+                with_commas(&number)
+            } else {
+                number
+            },
+        )
+    }
+}
+
+fn with_commas(number: &str) -> String {
+    let whole = number.split('.').next().unwrap_or(number).len();
+    let mut out = String::new();
+    for (i, c) in number.chars().enumerate() {
+        let left = whole.saturating_sub(i);
+        if i > 0 && left > 0 && left % 3 == 0 && !out.ends_with('-') {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 #[derive(Debug)]
@@ -96,6 +182,7 @@ pub enum Kind {
         colour: [u8; 4],
         align: Align,
         wrap: Option<f32>,
+        live: Live,
     },
     Rect {
         size: [f32; 2],
@@ -265,10 +352,55 @@ struct RawScene {
     duration: Option<Span>,
     transition: Option<RawTransition>,
     background: Option<Background>,
+    camera: Option<RawCamera>,
     voice: Option<RawVoice>,
     clip: Option<RawClip>,
     #[serde(default)]
     items: Vec<RawItem>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCamera {
+    at: Option<[Length; 2]>,
+    scale: Option<f64>,
+    rotate: Option<f64>,
+    #[serde(default)]
+    moves: Vec<RawMove>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCopies {
+    count: u32,
+    step: Option<[Length; 2]>,
+    turn: Option<f64>,
+    around: Option<[Length; 2]>,
+    delay: Option<Span>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHalo {
+    blur: Option<f64>,
+    offset: Option<[Length; 2]>,
+    colour: Option<Colour>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCount {
+    #[serde(default)]
+    from: f64,
+    to: f64,
+    start: Option<Span>,
+    end: Option<Span>,
+    #[serde(default)]
+    ease: Ease,
+    #[serde(default)]
+    decimals: usize,
+    #[serde(default)]
+    commas: bool,
 }
 
 #[derive(Deserialize)]
@@ -312,6 +444,14 @@ struct RawItem {
     fps: Option<u32>,
     flip: Option<bool>,
     tile: Option<[u32; 2]>,
+    copies: Option<RawCopies>,
+    depth: Option<f64>,
+    glow: Option<RawHalo>,
+    shadow: Option<RawHalo>,
+    blur: Option<f64>,
+    typing: Option<Span>,
+    cursor: Option<Colour>,
+    count: Option<RawCount>,
 }
 
 #[derive(Deserialize)]
@@ -321,6 +461,9 @@ struct RawMove {
     end: Option<Span>,
     #[serde(default)]
     ease: Ease,
+    repeat: Option<u32>,
+    #[serde(default)]
+    yoyo: bool,
     to: RawPose,
 }
 
@@ -328,9 +471,18 @@ struct RawMove {
 #[serde(deny_unknown_fields)]
 struct RawPose {
     at: Option<[Length; 2]>,
+    path: Option<Vec<[Length; 2]>>,
+    orbit: Option<RawOrbit>,
     scale: Option<Scale>,
     rotate: Option<f64>,
     opacity: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOrbit {
+    around: [Length; 2],
+    turns: f64,
 }
 
 pub fn load(path: &Path, duration: Option<Span>) -> Result<Video, String> {
@@ -380,10 +532,19 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
             written: seconds[i],
             real: slot.frames as f64 / f64::from(raw.fps),
         };
+        let camera = check_camera(scene.camera.unwrap_or_default(), raw.size, &clock);
+        let camera = camera.map_err(|e| format!("{}, camera, {e}", labels[i]))?;
         let mut items = Vec::with_capacity(scene.items.len());
         for (n, item) in scene.items.into_iter().enumerate() {
             let label = format!("{}, item {} ({})", labels[i], n + 1, item.kind.name());
-            items.push(check_item(item, label, raw.size, &clock, folder)?);
+            let item = check_item(item, label, raw.size, &clock, folder)?;
+            if item.kind.is_pixel_art() && item.depth > 0.0 && camera.distorts() {
+                return Err(format!(
+                    "{}, depth: a zooming or turning camera would blur pixel art. Set depth = 0 on it, or only move the camera",
+                    item.label
+                ));
+            }
+            items.push(item);
         }
         let black = Background {
             top: [0, 0, 0, 255],
@@ -411,6 +572,7 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
             transition: scene.transition.map_or(Transition::Fade, |t| t.kind),
             background: scene.background.or(raw.background).unwrap_or(black),
             items,
+            camera,
             voice,
             clip,
         });
@@ -666,43 +828,24 @@ fn check_item(
             tidy(end - start)
         )));
     }
-    let place = |at: [Length; 2]| [at[0].px(canvas.width), at[1].px(canvas.height)];
     let base = Pose {
-        at: place(raw.at.unwrap_or([Length::Percent(50.0); 2])),
+        at: place(raw.at.unwrap_or([Length::Percent(50.0); 2]), canvas),
         scale: raw.scale.map_or([1.0, 1.0], |s| s.0),
         rotate: angle("rotate", raw.rotate).map_err(fail)?.unwrap_or(0.0),
         opacity: opacity("opacity", raw.opacity)
             .map_err(fail)?
             .unwrap_or(1.0),
     };
+    let moves = check_moves(&raw.moves, canvas, clock).map_err(fail)?;
 
-    let mut moves: Vec<Move> = Vec::with_capacity(raw.moves.len());
-    for (i, m) in raw.moves.iter().enumerate() {
-        let field = format!("move {}, ", i + 1);
-        let (from, to) = clock.range(&field, m.start, m.end).map_err(fail)?;
-        let from = clock.scaled(from);
-        if moves.last().is_some_and(|last| from < last.end - 1e-6) {
-            return Err(fail(format!(
-                "{field}start: move {} hasn't finished yet. Put everything that changes at once in one `to`",
-                i
-            )));
-        }
-        moves.push(Move {
-            start: from,
-            end: clock.scaled(to),
-            ease: m.ease,
-            at: m.to.at.map(place),
-            scale: m.to.scale.map(|s| s.0),
-            rotate: angle(&format!("{field}to.rotate"), m.to.rotate).map_err(fail)?,
-            opacity: opacity(&format!("{field}to.opacity"), m.to.opacity).map_err(fail)?,
-        });
-    }
-
-    let kind = check_kind(&raw, canvas, folder).map_err(fail)?;
+    let kind = check_kind(&raw, canvas, clock, folder).map_err(fail)?;
     if kind.is_pixel_art() {
         let turned = base.rotate != 0.0 || moves.iter().any(|m| m.rotate.is_some());
         let resized = raw.scale.is_some() || moves.iter().any(|m| m.scale.is_some());
+        let copies = raw.copies.as_ref().is_some_and(|c| c.turn.is_some());
         for (field, set, size) in [
+            ("blur", raw.blur.is_some(), "leave it out"),
+            ("copies.turn", copies, "use copies.step"),
             ("rotate", turned, "it has to stay upright"),
             ("scale", resized, "use pixel or font_size for its size"),
         ] {
@@ -712,8 +855,62 @@ fn check_item(
         }
     }
 
+    let limit = |field: &str, value: Option<f64>, default: f64, max: f64| match value {
+        Some(v) if !(0.0..=max).contains(&v) => Err(fail(format!(
+            "{field}: {v} is out of range, use 0 to {max}"
+        ))),
+        other => Ok(other.unwrap_or(default) as f32),
+    };
+    let mut halos = Vec::new();
+    let own = raw.colour.map_or([255; 4], |c| c.0);
+    for (field, halo, blur, offset, colour) in [
+        ("shadow", &raw.shadow, 30.0, 14.0, [0, 0, 0, 110]),
+        ("glow", &raw.glow, 40.0, 0.0, own),
+    ] {
+        if let Some(halo) = halo {
+            halos.push(Halo {
+                blur: limit(&format!("{field}.blur"), halo.blur, blur, 300.0)?,
+                offset: halo.offset.map_or([0.0, offset], |o| place(o, canvas)),
+                colour: halo.colour.map_or(colour, |c| c.0),
+            });
+        }
+    }
+    let blur = limit("blur", raw.blur, 0.0, 300.0)?;
+    let live = matches!(&kind, Kind::Text { live, .. } if *live != Live::Still);
+    if live && (blur > 0.0 || !halos.is_empty()) {
+        return Err(fail(
+            "typing and count can't be combined with glow, shadow or blur".into(),
+        ));
+    }
+    let copies = match &raw.copies {
+        Some(c) if !(1..=1000).contains(&c.count) => {
+            return Err(fail(format!(
+                "copies.count: {} is out of range, use 1 to 1000",
+                c.count
+            )));
+        }
+        Some(c) => Copies {
+            count: c.count,
+            step: c.step.map_or([0.0, 0.0], |step| place(step, canvas)),
+            turn: angle("copies.turn", c.turn).map_err(fail)?.unwrap_or(0.0),
+            around: place(c.around.unwrap_or([Length::Percent(50.0); 2]), canvas),
+            delay: clock.scaled(clock.time("copies.delay", c.delay, 0.0).map_err(fail)?),
+        },
+        None => Copies {
+            count: 1,
+            step: [0.0; 2],
+            turn: 0.0,
+            around: [0.0; 2],
+            delay: 0.0,
+        },
+    };
+
     Ok(Item {
         kind,
+        copies,
+        halos,
+        blur,
+        depth: limit("depth", raw.depth, 1.0, 4.0)?,
         anchor: raw.anchor.share(),
         start: clock.scaled(start),
         end: clock.scaled(end),
@@ -723,6 +920,131 @@ fn check_item(
         moves,
         label,
     })
+}
+
+fn place(at: [Length; 2], canvas: Canvas) -> [f32; 2] {
+    [at[0].px(canvas.width), at[1].px(canvas.height)]
+}
+
+fn check_moves(raw: &[RawMove], canvas: Canvas, clock: &Clock) -> Result<Vec<Move>, String> {
+    let mut moves: Vec<Move> = Vec::with_capacity(raw.len());
+    // When each property is free again, with the move that uses it until then.
+    let mut busy = [
+        ("at", 0.0, 0),
+        ("scale", 0.0, 0),
+        ("rotate", 0.0, 0),
+        ("opacity", 0.0, 0),
+    ];
+    for (i, m) in raw.iter().enumerate() {
+        let field = format!("move {}, ", i + 1);
+        let (from, to) = clock.range(&field, m.start, m.end)?;
+        let route = match (m.to.at, &m.to.path, &m.to.orbit) {
+            (None, None, None) => None,
+            (Some(at), None, None) => Some(Route::Straight(place(at, canvas))),
+            (None, Some(points), None) if !points.is_empty() => Some(Route::Path(
+                points.iter().map(|at| place(*at, canvas)).collect(),
+            )),
+            (None, Some(_), None) => {
+                return Err(format!("{field}to.path: it needs at least one point"));
+            }
+            (None, None, Some(orbit)) => Some(Route::Orbit {
+                around: place(orbit.around, canvas),
+                turns: angle(&format!("{field}to.orbit.turns"), Some(orbit.turns))?.unwrap_or(0.0),
+            }),
+            _ => return Err(format!("{field}to: use only one of at, path and orbit")),
+        };
+        let repeat = m.repeat.unwrap_or(1);
+        if !(1..=10_000).contains(&repeat) {
+            return Err(format!(
+                "{field}repeat: {repeat} is out of range, use 1 to 10000"
+            ));
+        }
+        let next = Move {
+            start: clock.scaled(from),
+            end: clock.scaled(to),
+            ease: m.ease,
+            repeat,
+            yoyo: m.yoyo,
+            at: route,
+            scale: m.to.scale.map(|s| s.0),
+            rotate: angle(&format!("{field}to.rotate"), m.to.rotate)?,
+            opacity: opacity(&format!("{field}to.opacity"), m.to.opacity)?,
+        };
+        let changes = [
+            next.at.is_some(),
+            next.scale.is_some(),
+            next.rotate.is_some(),
+            next.opacity.is_some(),
+        ];
+        for ((property, until, by), _) in busy.iter_mut().zip(changes).filter(|(_, set)| *set) {
+            if next.start < *until - 1e-6 {
+                return Err(format!(
+                    "{field}start: move {by} is still changing {property}"
+                ));
+            }
+            (*until, *by) = (next.end, i + 1);
+        }
+        moves.push(next);
+    }
+    Ok(moves)
+}
+
+fn check_camera(raw: RawCamera, canvas: Canvas, clock: &Clock) -> Result<Camera, String> {
+    let zoom = raw.scale.unwrap_or(1.0);
+    if !(0.05..=20.0).contains(&zoom) {
+        return Err(format!("scale: {zoom} is out of range, use 0.05 to 20"));
+    }
+    let moves = check_moves(&raw.moves, canvas, clock)?;
+    if let Some(i) = moves.iter().position(|m| m.opacity.is_some()) {
+        return Err(format!("move {}, to.opacity: a camera has none", i + 1));
+    }
+    Ok(Camera {
+        base: Pose {
+            at: place(raw.at.unwrap_or([Length::Percent(50.0); 2]), canvas),
+            scale: [zoom as f32; 2],
+            rotate: angle("rotate", raw.rotate)?.unwrap_or(0.0),
+            opacity: 1.0,
+        },
+        moves,
+    })
+}
+
+impl Camera {
+    /// True when it zooms or turns, instead of only moving.
+    fn distorts(&self) -> bool {
+        let changes = |m: &Move| m.scale.is_some() || m.rotate.is_some();
+        self.base.scale != [1.0, 1.0] || self.base.rotate != 0.0 || self.moves.iter().any(changes)
+    }
+}
+
+fn check_live(raw: &RawItem, text: &str, clock: &Clock) -> Result<Live, String> {
+    match (raw.typing, &raw.count) {
+        (Some(_), Some(_)) => Err("count: it can't be combined with typing".into()),
+        (Some(span), None) => Ok(Live::Typing {
+            seconds: clock.scaled(clock.time("typing", Some(span), 0.0)?),
+            cursor: raw.cursor.map(|c| c.0),
+        }),
+        (None, _) if raw.cursor.is_some() => Err("cursor: it needs typing".into()),
+        (None, None) => Ok(Live::Still),
+        (None, Some(count)) => {
+            if !text.contains("{}") {
+                return Err("text: put {} where the counting number goes".into());
+            }
+            if !(count.from.abs() < 1e12 && count.to.abs() < 1e12) || count.decimals > 6 {
+                return Err("count: use numbers under a trillion and up to 6 decimals".into());
+            }
+            let (start, end) = clock.range("count.", count.start, count.end)?;
+            Ok(Live::Count(Count {
+                from: count.from,
+                to: count.to,
+                start: clock.scaled(start),
+                end: clock.scaled(end),
+                ease: count.ease,
+                decimals: count.decimals,
+                commas: count.commas,
+            }))
+        }
+    }
 }
 
 fn angle(field: &str, degrees: Option<f64>) -> Result<Option<f32>, String> {
@@ -743,7 +1065,7 @@ fn opacity(field: &str, value: Option<f64>) -> Result<Option<f32>, String> {
     }
 }
 
-fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, String> {
+fn check_kind(raw: &RawItem, canvas: Canvas, clock: &Clock, folder: &Path) -> Result<Kind, String> {
     use RawKind::*;
     let used: &[(&str, bool, &[RawKind])] = &[
         ("colour", raw.colour.is_some(), &[Text, Rect, Circle]),
@@ -762,6 +1084,9 @@ fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, Stri
         ("fps", raw.fps.is_some(), &[Sprite]),
         ("flip", raw.flip.is_some(), &[Sprite]),
         ("tile", raw.tile.is_some(), &[Sprite]),
+        ("typing", raw.typing.is_some(), &[Text]),
+        ("cursor", raw.cursor.is_some(), &[Text]),
+        ("count", raw.count.is_some(), &[Text]),
     ];
     for (field, set, kinds) in used {
         if *set && !kinds.contains(&raw.kind) {
@@ -787,6 +1112,7 @@ fn check_kind(raw: &RawItem, canvas: Canvas, folder: &Path) -> Result<Kind, Stri
                 return Err("text: there is nothing to show".into());
             }
             Ok(Kind::Text {
+                live: check_live(raw, &text, clock)?,
                 text,
                 font: match raw.font.as_deref() {
                     None | Some("sans") => Font::Sans,
@@ -933,7 +1259,10 @@ size = ["50%", 20]
                 transition: 15
             }
         );
-        assert_eq!(video.scenes[0].items[0].moves[0].at, Some([80.0, 90.0]));
+        assert_eq!(
+            video.scenes[0].items[0].moves[0].at,
+            Some(Route::Straight([80.0, 90.0]))
+        );
         let Kind::Rect { size, .. } = video.scenes[1].items[0].kind else {
             panic!()
         };
@@ -1055,6 +1384,86 @@ size = ["50%", 20]
         assert_eq!(
             err,
             "scene 2 \"two\", clip, end: it must be after start, 1 s"
+        );
+    }
+
+    #[test]
+    fn moves_may_overlap_only_on_different_properties() {
+        let moves = |second: &str| {
+            let old = "moves = [{ start = 0.5, end = 1, to = { at = [\"25%\", 90] } }]";
+            let new = format!(
+                "moves = [{{ end = 1, to = {{ at = [1, 1] }} }}, {{ start = 0.5, end = 1.5, to = {{ {second} }} }}]"
+            );
+            assert!(TWO.contains(old));
+            read(&TWO.replace(old, &new))
+        };
+        assert!(moves("scale = 2").is_ok());
+        let err = moves("orbit = { around = [0, 0], turns = 1 }").unwrap_err();
+        assert_eq!(
+            err,
+            "scene 1 \"one\", item 1 (text), move 2, start: move 1 is still changing at"
+        );
+        assert!(
+            moves("at = [1, 1], path = [[2, 2]]")
+                .unwrap_err()
+                .contains("only one of at, path and orbit")
+        );
+    }
+
+    #[test]
+    fn effects_are_checked() {
+        let with = |line: &str| read(&TWO.replace("end = 1.5\n", &format!("end = 1.5\n{line}\n")));
+        assert!(with("typing = 1\ncursor = \"#ffffff\"").is_ok());
+        assert!(
+            with("cursor = \"#ffffff\"")
+                .unwrap_err()
+                .ends_with("cursor: it needs typing")
+        );
+        assert!(
+            with("count = { to = 5 }")
+                .unwrap_err()
+                .contains("put {} where")
+        );
+        assert!(
+            with("typing = 1\nglow = {}")
+                .unwrap_err()
+                .contains("can't be combined with glow")
+        );
+        assert!(
+            with("copies = { count = 0 }")
+                .unwrap_err()
+                .contains("copies.count: 0")
+        );
+        assert!(
+            with("font = \"pixel\"\nblur = 4")
+                .unwrap_err()
+                .contains("blur: this would blur")
+        );
+        let zoom = TWO.replace("name = \"one\"", "name = \"one\"\ncamera = { scale = 1.5 }");
+        assert!(read(&zoom).is_ok());
+        let err = read(&zoom.replace("end = 1.5\n", "end = 1.5\nfont = \"pixel\"\n")).unwrap_err();
+        assert!(err.contains("item 1 (text), depth: a zooming"), "{err}");
+    }
+
+    #[test]
+    fn counters_format_their_number() {
+        let count = Count {
+            from: 0.0,
+            to: 1_234_567.0,
+            start: 0.0,
+            end: 2.0,
+            ease: Ease::Linear,
+            decimals: 0,
+            commas: true,
+        };
+        assert_eq!(count.text("{} frames", 2.0), "1,234,567 frames");
+        assert_eq!(
+            [
+                with_commas("-100"),
+                with_commas("-1000.25"),
+                with_commas("999")
+            ],
+            ["-100", "-1,000.25", "999"]
         );
     }
 

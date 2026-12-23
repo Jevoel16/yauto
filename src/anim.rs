@@ -42,23 +42,135 @@ pub struct Move {
     pub start: f64,
     pub end: f64,
     pub ease: Ease,
-    pub at: Option<[f32; 2]>,
+    /// How many times it plays between `start` and `end`.
+    pub repeat: u32,
+    /// Comes back to where it began each time.
+    pub yoyo: bool,
+    pub at: Option<Route>,
     pub scale: Option<[f32; 2]>,
     pub rotate: Option<f32>,
     pub opacity: Option<f32>,
 }
 
+/// The way a move changes the position.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Route {
+    Straight([f32; 2]),
+    /// A smooth curve through every point, at an even speed.
+    Path(Vec<[f32; 2]>),
+    /// Around a point. One turn is a full circle, clockwise.
+    Orbit {
+        around: [f32; 2],
+        turns: f32,
+    },
+}
+
+impl Route {
+    fn position(&self, from: [f32; 2], p: f32) -> [f32; 2] {
+        match self {
+            Route::Straight(to) => mix2(from, *to, p),
+            Route::Path(points) => along(from, points, p),
+            Route::Orbit { around, turns } => {
+                let (sin, cos) = (turns * p * std::f32::consts::TAU).sin_cos();
+                let [x, y] = [from[0] - around[0], from[1] - around[1]];
+                [around[0] + x * cos - y * sin, around[1] + x * sin + y * cos]
+            }
+        }
+    }
+}
+
+fn mix(from: f32, to: f32, p: f32) -> f32 {
+    from + (to - from) * p
+}
+
+fn mix2(from: [f32; 2], to: [f32; 2], p: f32) -> [f32; 2] {
+    [mix(from[0], to[0], p), mix(from[1], to[1], p)]
+}
+
+fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// Direction of the curve at `here`, leaning towards the closer neighbour so
+/// unevenly spaced points don't make it overshoot.
+fn heading(before: [f32; 2], here: [f32; 2], after: [f32; 2]) -> [f32; 2] {
+    let (back, ahead) = (distance(before, here), distance(here, after));
+    [0, 1].map(|k| match (back > 0.0, ahead > 0.0) {
+        (true, true) => {
+            let (into, out) = ((here[k] - before[k]) / back, (after[k] - here[k]) / ahead);
+            (into * ahead + out * back) / (back + ahead)
+        }
+        (true, false) => (here[k] - before[k]) / back,
+        (false, true) => (after[k] - here[k]) / ahead,
+        (false, false) => 0.0,
+    })
+}
+
+/// Walks a smooth curve by distance, so close points don't slow it down.
+fn along(from: [f32; 2], points: &[[f32; 2]], p: f32) -> [f32; 2] {
+    const STEPS: usize = 16;
+    let point = |i: isize| match i {
+        ..=0 => from,
+        i => points[(i as usize - 1).min(points.len() - 1)],
+    };
+    let mut line = vec![from];
+    for i in 0..points.len() as isize {
+        let [a, b, c, d] = [point(i - 1), point(i), point(i + 1), point(i + 2)];
+        let length = distance(b, c);
+        let (leave, arrive) = (heading(a, b, c), heading(b, c, d));
+        for step in 1..=STEPS {
+            let t = step as f32 / STEPS as f32;
+            let rest = 1.0 - t;
+            line.push([0, 1].map(|k| {
+                b[k] * (1.0 + 2.0 * t) * rest * rest
+                    + leave[k] * length * t * rest * rest
+                    + c[k] * t * t * (3.0 - 2.0 * t)
+                    - arrive[k] * length * t * t * rest
+            }));
+        }
+    }
+    let total: f32 = line.windows(2).map(|w| distance(w[0], w[1])).sum();
+    let mut left = total * p.clamp(0.0, 1.0);
+    for w in line.windows(2) {
+        let length = distance(w[0], w[1]);
+        if left <= length && length > 0.0 {
+            return mix2(w[0], w[1], left / length);
+        }
+        left -= length;
+    }
+    point(points.len() as isize)
+}
+
+impl Move {
+    /// 0 to 1 within the current repeat, eased.
+    fn amount(&self, t: f64) -> f32 {
+        let p = progress(self.start, self.end, t);
+        if p >= 1.0 {
+            return if self.yoyo { 0.0 } else { 1.0 };
+        }
+        let p = (p * self.repeat as f32).fract();
+        self.ease.apply(if self.yoyo {
+            1.0 - (2.0 * p - 1.0).abs()
+        } else {
+            p
+        })
+    }
+}
+
 pub fn pose_at(base: Pose, moves: &[Move], t: f64) -> Pose {
     let mut pose = base;
-    for m in moves.iter().take_while(|m| t >= m.start) {
-        let p = m.ease.apply(progress(m.start, m.end, t));
-        let mix = |from: f32, to: f32| from + (to - from) * p;
-        let mix2 = |from: [f32; 2], to: [f32; 2]| [mix(from[0], to[0]), mix(from[1], to[1])];
+    for m in moves.iter().filter(|m| t >= m.start) {
+        let p = m.amount(t);
         pose = Pose {
-            at: m.at.map_or(pose.at, |to| mix2(pose.at, to)),
-            scale: m.scale.map_or(pose.scale, |to| mix2(pose.scale, to)),
-            rotate: m.rotate.map_or(pose.rotate, |to| mix(pose.rotate, to)),
-            opacity: m.opacity.map_or(pose.opacity, |to| mix(pose.opacity, to)),
+            at: m
+                .at
+                .as_ref()
+                .map_or(pose.at, |route| route.position(pose.at, p)),
+            scale: m.scale.map_or(pose.scale, |to| mix2(pose.scale, to, p)),
+            rotate: m.rotate.map_or(pose.rotate, |to| mix(pose.rotate, to, p)),
+            opacity: m
+                .opacity
+                .map_or(pose.opacity, |to| mix(pose.opacity, to, p)),
         };
     }
     pose
@@ -94,7 +206,9 @@ mod tests {
             start,
             end,
             ease: Ease::Linear,
-            at: Some([x, 0.0]),
+            repeat: 1,
+            yoyo: false,
+            at: Some(Route::Straight([x, 0.0])),
             scale: None,
             rotate: None,
             opacity: None,
@@ -118,6 +232,58 @@ mod tests {
             [x(0.0), x(0.5), x(1.5), x(2.5), x(9.0)],
             [0.0, 50.0, 100.0, 75.0, 50.0]
         );
+    }
+
+    #[test]
+    fn different_properties_can_move_at_once() {
+        let grow = Move {
+            at: None,
+            scale: Some([3.0, 3.0]),
+            ..go(0.5, 1.5, 0.0)
+        };
+        let pose = pose_at(BASE, &[go(0.0, 2.0, 100.0), grow], 1.0);
+        assert_eq!((pose.at, pose.scale), ([50.0, 0.0], [2.0, 2.0]));
+    }
+
+    #[test]
+    fn repeats_start_over_and_yoyo_comes_back() {
+        let twice = Move {
+            repeat: 2,
+            ..go(0.0, 2.0, 100.0)
+        };
+        let x = |m: &Move, t| pose_at(BASE, std::slice::from_ref(m), t).at[0];
+        assert_eq!(
+            [x(&twice, 0.5), x(&twice, 1.5), x(&twice, 2.0)],
+            [50.0, 50.0, 100.0]
+        );
+        let back = Move {
+            yoyo: true,
+            ..twice
+        };
+        assert_eq!(
+            [x(&back, 0.25), x(&back, 0.5), x(&back, 1.0), x(&back, 5.0)],
+            [50.0, 100.0, 0.0, 0.0]
+        );
+    }
+
+    #[test]
+    fn orbits_keep_their_distance() {
+        let route = Route::Orbit {
+            around: [10.0, 10.0],
+            turns: 1.0,
+        };
+        let quarter = route.position([20.0, 10.0], 0.25);
+        assert!(distance(quarter, [10.0, 20.0]) < 1e-3, "{quarter:?}");
+        assert!(distance(route.position([20.0, 10.0], 1.0), [20.0, 10.0]) < 1e-3);
+    }
+
+    #[test]
+    fn paths_pass_through_their_points_at_an_even_speed() {
+        let route = Route::Path(vec![[10.0, 0.0], [100.0, 0.0]]);
+        for (p, x) in [(0.0, 0.0), (0.1, 10.0), (0.5, 50.0), (1.0, 100.0)] {
+            let at = route.position([0.0, 0.0], p);
+            assert!(distance(at, [x, 0.0]) < 0.5, "{p}: {at:?}");
+        }
     }
 
     #[test]

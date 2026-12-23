@@ -47,6 +47,16 @@
 - Choice: start `powershell.exe` with a fixed script (`src/speak.ps1`) and send the text on stdin. The text is never part of a command, so it can't run as one.
 - Trade-off: about a second per line, and only the older desktop voices are available.
 
+## Copies turn the whole drawing
+- Problem: a ring of 24 moving dots took 24 items with 20 moves each, and one 30-second video grew to 717 items.
+- Choice: draw one item many times, and turn or shift the whole drawing for each copy. A move away from the centre then points outwards for every copy.
+- Trade-off: copies can't have different colours. Use one item per colour.
+
+## Wide blurs are drawn small
+- Problem: blurring a 1000 px glow at full size is slow and takes a lot of memory.
+- Choice: draw the item at 8 / blur of its size, blur that, and scale it up. A blur hides the missing detail. Each one is made once per scene, not per frame.
+- Trade-off: a glow can't change its blur over time.
+
 ## Footage comes from disk only
 - Problem: AI video services change fast. Two of the best known APIs closed in autumn 2026.
 - Choice: a `clip` scene takes any file, and FFmpeg resamples it to the video's size and fps. A service's output works without videogen knowing the service.
