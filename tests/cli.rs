@@ -56,10 +56,10 @@ fn check_describes_the_example() {
 fn check_accepts_every_example() {
     for entry in std::fs::read_dir("examples").unwrap() {
         let path = entry.unwrap().path();
-        // These two need a Windows voice and FFmpeg, and have their own tests below.
+        // These need a Windows voice and FFmpeg, and have their own tests below.
         let speaks = path
             .file_stem()
-            .is_some_and(|name| name == "voice" || name == "footage");
+            .is_some_and(|name| name == "voice" || name == "footage" || name == "mixed");
         if path.extension().is_some_and(|e| e == "toml") && !speaks {
             assert!(ok(&["check", path.to_str().unwrap()]).starts_with("ok: "));
         }
@@ -304,4 +304,5 @@ fn a_short_clip_loops_or_freezes_to_fill_its_scene() {
 fn the_voice_and_footage_examples_are_valid() {
     ok(&["check", "examples/voice.toml"]);
     ok(&["check", "examples/footage.toml"]);
+    ok(&["check", "examples/mixed.toml"]);
 }
