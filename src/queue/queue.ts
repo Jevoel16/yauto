@@ -15,7 +15,8 @@ export type QueueItem = {
 
 export type ReadyItem = QueueItem & { metaPath: string };
 
-export type QueueState = Record<string, ItemState & { file?: string }>;
+type Entry = ItemState & { file?: string };
+export type QueueState = Record<string, Entry>;
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi']);
 const STATE_FILE = 'state.json';
@@ -46,13 +47,45 @@ export async function listItems(queueDir: string): Promise<QueueItem[]> {
   );
 }
 
+// Entries saved before fingerprints have no `file`. A cleaned one had its video deleted, so this is a new one.
+function belongsTo(entry: Entry, item: QueueItem): boolean {
+  return entry.file === undefined ? entry.status !== 'cleaned' : entry.file === item.file;
+}
+
 export function stateOf(state: QueueState, item: QueueItem): ItemState {
   const entry = state[item.name];
-  if (!entry) return { status: 'queued' };
-  const { file, ...known } = entry;
-  // Entries saved before fingerprints have no `file`. A cleaned one had its video deleted, so this is a new one.
-  const replaced = file === undefined ? known.status === 'cleaned' : file !== item.file;
-  return replaced ? { status: 'queued' } : known;
+  if (!entry || !belongsTo(entry, item)) return { status: 'queued' };
+  const known = { ...entry };
+  delete known.file;
+  return known;
+}
+
+// Moves each entry to the name its video has now, so a renamed video isn't taken for a new one.
+export function followRenames(items: QueueItem[], state: QueueState): QueueState {
+  const rest = { ...state };
+  const found: QueueState = {};
+  const take = (item: QueueItem, name: string) => {
+    found[item.name] = rest[name]!;
+    delete rest[name];
+  };
+  const renamed = items.filter((item) => {
+    const own = rest[item.name];
+    if (!own || !belongsTo(own, item)) return true;
+    take(item, item.name);
+    return false;
+  });
+  for (const item of renamed) {
+    const oldName = Object.keys(rest).find((name) => rest[name]!.file === item.file);
+    if (oldName !== undefined) take(item, oldName);
+  }
+  return { ...rest, ...found };
+}
+
+// Whether this is a new video or the uploaded one saved again, only the user can tell.
+function changedAfterUpload(state: QueueState, item: QueueItem): string | null {
+  const entry = state[item.name];
+  if (entry?.status !== 'uploaded' || belongsTo(entry, item)) return null;
+  return `${item.name} changed after it was uploaded as https://youtu.be/${entry.videoId}. If this is a new video, give it another name. If not, delete it.`;
 }
 
 export async function loadState(queueDir: string): Promise<QueueState> {
@@ -101,6 +134,11 @@ export async function findReady(
     // Its metadata file would be state.json, which belongs to the queue itself.
     if (`${parse(item.name).name}.json`.toLowerCase() === STATE_FILE) {
       problems.set(item.name, `Give ${item.name} another name. The queue uses ${STATE_FILE}.`);
+      continue;
+    }
+    const changed = changedAfterUpload(state, item);
+    if (changed) {
+      problems.set(item.name, changed);
       continue;
     }
     if (metaPath === null) continue;

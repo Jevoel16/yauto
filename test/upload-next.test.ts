@@ -1,6 +1,6 @@
 import { afterEach, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../src/config.ts';
@@ -196,10 +196,35 @@ test('a clean-up that fails does not stop the next upload', async () => {
   assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test('a new video that reuses an old name is uploaded, not deleted', async () => {
+test('a video renamed after its upload is not sent again', async () => {
+  const config = await setup({ '1.mp4': 'video', '1.json': JSON.stringify({ title: 'A' }) });
+  const fetchMock = fakeYouTube();
+  await uploadNext(config, () => {});
+  const sent = fetchMock.mock.callCount();
+  for (const ext of ['mp4', 'json']) {
+    await rename(join(config.queueDir, `1.${ext}`), join(config.queueDir, `2.${ext}`));
+  }
+  await uploadNext(config, () => {});
+  // One more call: the check whether YouTube has processed it.
+  assert.equal(fetchMock.mock.callCount(), sent + 1);
+});
+
+test('a video that changed after its upload is neither sent nor deleted', async () => {
+  const config = await uploadedQueue(true);
+  await utimes(join(config.queueDir, 'a.mp4'), 1, 1);
+  const fetchMock = fakeYouTube({ uploadStatus: 'processed' });
+  await assert.rejects(
+    uploadNext(config, () => {}),
+    /changed after it was uploaded/,
+  );
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.ok((await readdir(config.queueDir)).includes('a.mp4'));
+});
+
+test('a new video that reuses the name of a deleted one is uploaded', async () => {
   const config = await setup({ 'a.mp4': 'new video', 'a.json': JSON.stringify({ title: 'New' }) });
   await saveState(config.queueDir, {
-    'a.mp4': { status: 'uploaded', videoId: 'old', file: '5-1' },
+    'a.mp4': { status: 'cleaned', videoId: 'old', file: '5-1' },
   });
   fakeYouTube();
   await uploadNext(config, () => {});

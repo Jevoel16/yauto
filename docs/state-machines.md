@@ -2,7 +2,7 @@
 
 ## Queue item
 
-Owner: `src/queue/item-machine.ts`. Stored per video file in `<QUEUE_DIR>/state.json`. A file with no entry is `queued`. Each entry also keeps the video's size and modified time in `file`, so a new video under an old name starts as `queued` instead of taking over the old state.
+Owner: `src/queue/item-machine.ts`. Stored per video file in `<QUEUE_DIR>/state.json`. A file with no entry is `queued`. Each entry also keeps the video's size and modified time in `file`, so an entry follows its video when you rename it, and a new video under an old name starts as `queued` instead of taking over the old state. If the old one is still `uploaded`, the file is skipped until you rename or delete it, because it could be the same video saved again.
 
 A video whose metadata file has a problem is skipped, and the reason is shown in the queue. That isn't a state: it's checked on every run, so fixing the file is enough.
 

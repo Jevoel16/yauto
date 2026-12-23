@@ -7,6 +7,7 @@ import { withQueueLock } from '../queue/lock.ts';
 import {
   fingerprint,
   findReady,
+  followRenames,
   listItems,
   loadState,
   readMetadata,
@@ -35,7 +36,7 @@ export function uploadNext(config: Config, log: Log, options: UploadOptions = {}
 async function uploadLocked(config: Config, log: Log, options: UploadOptions): Promise<void> {
   const { expected } = options;
   const items = await listItems(config.queueDir);
-  const state = await loadState(config.queueDir);
+  const state = followRenames(items, await loadState(config.queueDir));
 
   const apply = async (item: QueueItem, event: ItemEvent) => {
     state[item.name] = { ...transition(stateOf(state, item), event), file: item.file };

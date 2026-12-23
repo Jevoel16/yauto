@@ -5,6 +5,7 @@ import { MAX_ATTEMPTS, transition, type ItemState } from '../queue/item-machine.
 import { withQueueLock } from '../queue/lock.ts';
 import {
   findReady,
+  followRenames,
   listItems,
   loadState,
   saveState,
@@ -74,7 +75,7 @@ export function describeItem(entry: QueueEntry): string {
 
 export async function getQueue(config: Config): Promise<QueueEntry[]> {
   const items = await listItems(config.queueDir);
-  const state = await loadState(config.queueDir);
+  const state = followRenames(items, await loadState(config.queueDir));
   const { ready, problems } = await findReady(items, state);
   return toEntries(items, state, ready, problems);
 }
@@ -93,9 +94,10 @@ export function retryItem(config: Config, name: string, log: Log): Promise<void>
 }
 
 async function resetItem(config: Config, name: string, log: Log): Promise<void> {
-  const item = (await listItems(config.queueDir)).find((i) => i.name === name);
+  const items = await listItems(config.queueDir);
+  const item = items.find((i) => i.name === name);
   if (!item) throw new AppError(`There is no ${name} in the queue folder.`);
-  const state = await loadState(config.queueDir);
+  const state = followRenames(items, await loadState(config.queueDir));
   const current = stateOf(state, item);
   if (current.status !== 'failed') throw new AppError(`${name} is ${current.status}, not failed.`);
   state[name] = { ...transition(current, { type: 'RESET' }), file: item.file };
