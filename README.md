@@ -35,20 +35,24 @@ videogen turns a TOML scene file into an MP4 that lasts exactly as long as the f
     <td width="50%" align="center"><b>Voice-over (vertical)</b><br><a href="docs/images/voice.png"><img src="docs/images/voice.png" width="100%" alt="A vertical frame showing 30 times 14 and 420"></a></td>
     <td width="50%" align="center"><b>Footage</b><br><a href="docs/images/footage.png"><img src="docs/images/footage.png" width="100%" alt="The text Frozen on its last frame over an orange clip"></a></td>
   </tr>
+  <tr>
+    <td width="50%" align="center"><b>Effects</b><br><a href="docs/images/effects.png"><img src="docs/images/effects.png" width="100%" alt="Glowing orange dots curving around the text 24 copies"></a></td>
+    <td width="50%"></td>
+  </tr>
 </table>
 
 </details>
 
 ## Features
 
-- Exact length: the finished file is measured, and a wrong frame count is an error
-- Change the length with `--duration`, and every scene stretches to fit
-- Text, shapes and images that move, fade, turn and ease, with 8 transitions
+- Exact length: the finished file is measured, and `--duration` stretches every scene to a new one
+- Text, shapes and images that move along lines, curves and circles, with 8 transitions
+- Text that types itself out, numbers that count up, and rings or trails made from one item
+- Glow, shadow, blur and a camera that zooms, pans and turns
 - Pixel art from spritegen specs or PNG sheets, always sharp
 - Voice-over from the voices built into Windows, with music that gets quieter under it
 - Any video clip as a scene, trimmed, looped or frozen to fit
-- `check` names the scene, item and field of a mistake
-- `frame` renders one moment to PNG, so you can look before rendering everything
+- `check` names the scene, item and field of a mistake, and `frame` renders one moment to PNG
 
 ## Tech Stack
 
@@ -68,7 +72,9 @@ flowchart LR
   File[scene.toml] --> Scene[scene.rs: parse and check]
   Scene --> Timeline[timeline.rs: whole frames]
   Timeline --> Render[render.rs: one frame at a time]
-  Stage[stage.rs: text, shapes, sprites] --> Render
+  Stage[stage.rs: text, shapes, sprites, camera] --> Render
+  Anim[anim.rs: moves, paths, orbits] --> Stage
+  Soft[soft.rs: glow, shadow, blur] --> Stage
   Clip[footage.rs: clips from disk] --> Stage
   Voice[voice.rs: Windows voices] --> Audio[audio.rs: exact sample count]
   Music[Music file] --> Audio
@@ -102,7 +108,7 @@ videogen presets
 videogen voices
 ```
 
-A video is a whole number of frames, so 7.3 s works at 30 fps (219 frames) but not at 24 fps. videogen then names the two nearest lengths. The scene file format is in [docs/spec.md](docs/spec.md), and [docs/footage-services.md](docs/footage-services.md) compares AI services that can make clips.
+A video is a whole number of frames, so 7.3 s works at 30 fps (219 frames) but not at 24 fps. videogen then names the two nearest lengths. The scene file format is in [docs/spec.md](docs/spec.md), [examples/effects.toml](examples/effects.toml) shows every effect, and [docs/footage-services.md](docs/footage-services.md) compares AI services that can make clips.
 
 <details><summary><b>Scripts</b></summary>
 
