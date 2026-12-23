@@ -34,6 +34,7 @@ async function setup(meta: Record<string, unknown> = {}, connected = true): Prom
     clientSecret: 's',
     port: 5317,
     queueDir,
+    topicsDir: queueDir,
     tokenPath,
     whisperModel: '',
     facebook,

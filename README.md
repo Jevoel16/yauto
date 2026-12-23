@@ -23,6 +23,7 @@ I make short animated stories for my channel. I built this so I can make a week 
 ## Features
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
+- Makes a list of topics into videos overnight, and keeps them out of the queue until I approve each one ([docs/overnight.md](docs/overnight.md)).
 - Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
 - Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
 - Deletes the local video on a later run, once YouTube has finished processing it.
@@ -41,7 +42,8 @@ Node.js 26.13.1 · TypeScript 6.0.3 · ffmpeg-static 5.3.0 · YouTube Data API v
 ```mermaid
 flowchart LR
   Claude[Claude: story and scenes] --> Video[video/: videogen]
-  Video -->|MP4, details, thumbnail| Queue
+  Video -->|MP4, details, thumbnail| Review{I approve it}
+  Review --> Queue
   Task[Task Scheduler] --> CLI[cli.ts]
   CLI --> Web[web/server.ts]
   Browser[Dashboard page] --> Web
@@ -54,7 +56,7 @@ flowchart LR
   Services --> FF[ffmpeg]
 ```
 
-The upload lifecycle and the dashboard's loading and action states are small state machines: [docs/state-machines.md](docs/state-machines.md). Security notes for the dashboard are in [docs/security.md](docs/security.md).
+The upload lifecycle, the overnight topics and the dashboard's loading and action states are small state machines: [docs/state-machines.md](docs/state-machines.md). Security notes for the dashboard are in [docs/security.md](docs/security.md).
 
 ## Getting Started
 
@@ -84,6 +86,7 @@ Set the variables in `.env`, using `.env.example` as the template.
 | `PORT`             | no       | `5317`                              | Local port for sign-in and the dashboard |
 | `QUEUE_DIR`        | no       | `queue`                             | Folder with the videos to upload         |
 | `TOKEN_PATH`       | no       | `%LOCALAPPDATA%\yauto\youtube.json` | Where the sign-in token is saved         |
+| `TOPICS_DIR`       | no       | `video/out`                         | Overnight topic list and its videos      |
 | `WHISPER_MODEL`    | no       | `~\.yauto\whisper.bin`              | Speech model for the subtitles           |
 | `FB_APP_ID`        | no       |                                     | Meta app ID, only for Facebook           |
 | `FB_APP_SECRET`    | no       |                                     | Meta app secret, only for Facebook       |
@@ -93,7 +96,7 @@ Set the variables in `.env`, using `.env.example` as the template.
 
 ## Usage
 
-In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. Any other video works by hand:
+In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. For several videos at once, type `/overnight` with one topic per line and review them in the morning ([docs/overnight.md](docs/overnight.md)). Any other video works by hand:
 
 Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them.
 
@@ -123,6 +126,7 @@ npm run dev -- subtitles
 npm run dev -- facebook
 npm run dev -- queue
 npm run dev -- status
+npm run dev -- topics
 npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
 ```
 

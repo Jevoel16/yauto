@@ -72,3 +72,16 @@
 - Options: keep two repos, rewrite videogen in TypeScript, or put it here as its own folder.
 - Choice: `video/` holds videogen with its full history. It stays a separate Rust program with its own tests and CI job. The two only share the queue folder: videogen's output is an MP4, a `.json` and a thumbnail, the same files I could add by hand.
 - Trade-off: two languages in one repo. Working on the uploader doesn't need Rust, and working on videos doesn't need Node.
+
+## Overnight videos stop at a review step
+
+- Problem: I want ten videos made while I sleep, but nothing published that I haven't watched.
+- Options: let the agents fill the queue as private videos, or keep finished videos out of the queue until I approve each one.
+- Choice: a separate topic list with a `review` state. Only `topics approve` copies a video to the queue, and it needs the privacy and made-for-kids choices as arguments.
+- Trade-off: a second list next to the queue. In return, the daily upload can keep running without knowing about the agents.
+
+## Three agents per video
+
+- Options: one agent for a whole video, or a writer, an animator and a checker.
+- Choice: three. Nobody approves the story at night, so the video gets checked by an agent that didn't make it.
+- Trade-off: each agent reads the instructions and files again, which uses more of my Claude limit.

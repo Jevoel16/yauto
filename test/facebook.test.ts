@@ -40,6 +40,7 @@ async function connect(granted: string[], pageId?: string) {
     clientSecret: '',
     port: 1,
     queueDir: dir,
+    topicsDir: dir,
     tokenPath,
     whisperModel: '',
     facebook,

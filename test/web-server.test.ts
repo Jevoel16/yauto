@@ -73,6 +73,7 @@ async function start(files: Record<string, string> = {}) {
     clientSecret: 's',
     port: 0,
     queueDir,
+    topicsDir: queueDir,
     tokenPath,
     whisperModel: '',
   };

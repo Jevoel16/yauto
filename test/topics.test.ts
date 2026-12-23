@@ -1,0 +1,217 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { access, mkdir, mkdtemp, readFile, readdir, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadConfig } from '../src/config.ts';
+import { InvalidTransitionError } from '../src/queue/item-machine.ts';
+import { runTopics, startNext } from '../src/services/topics.ts';
+import { topicTransition, type TopicEvent, type TopicState } from '../src/topics/topic-machine.ts';
+import { loadTopics, newTopics, nextQueueName, topicName } from '../src/topics/topics.ts';
+import { blockedReason } from '../docs/overnight/guard.ts';
+
+const at = '2026-12-23T14:00:00.000Z';
+const making: TopicState = { status: 'making', attempts: 1, startedAt: at };
+const stopped = 'The run stopped before the video was finished.';
+
+const allowed: [TopicState, TopicEvent, TopicState][] = [
+  [{ status: 'waiting', attempts: 0 }, { type: 'START', at }, making],
+  [
+    { status: 'failed', attempts: 1, error: 'x', note: 'shorter' },
+    { type: 'START', at },
+    { status: 'making', attempts: 2, startedAt: at, note: 'shorter' },
+  ],
+  [making, { type: 'READY' }, { status: 'review' }],
+  [making, { type: 'FAILED', error: 'x' }, { status: 'failed', attempts: 1, error: 'x' }],
+  [making, { type: 'INTERRUPTED' }, { status: 'failed', attempts: 1, error: stopped }],
+  [
+    { status: 'review' },
+    { type: 'REDO', note: 'slower' },
+    { status: 'waiting', attempts: 0, note: 'slower' },
+  ],
+  [
+    { status: 'failed', attempts: 3, error: 'x', note: 'old' },
+    { type: 'REDO' },
+    { status: 'waiting', attempts: 0, note: 'old' },
+  ],
+  [{ status: 'review' }, { type: 'APPROVE', video: '1.mp4' }, { status: 'queued', video: '1.mp4' }],
+  [{ status: 'waiting', attempts: 0 }, { type: 'DROP' }, { status: 'dropped' }],
+  [{ status: 'failed', attempts: 1, error: 'x' }, { type: 'DROP' }, { status: 'dropped' }],
+  [{ status: 'review' }, { type: 'DROP' }, { status: 'dropped' }],
+];
+
+test('topics follow the documented transitions', () => {
+  for (const [from, event, to] of allowed) assert.deepEqual(topicTransition(from, event), to);
+});
+
+test('a topic is only approved from review, and stops after 3 failures', () => {
+  const rejected: [TopicState, TopicEvent][] = [
+    [
+      { status: 'waiting', attempts: 0 },
+      { type: 'APPROVE', video: 'x' },
+    ],
+    [making, { type: 'APPROVE', video: 'x' }],
+    [
+      { status: 'failed', attempts: 1, error: 'x' },
+      { type: 'APPROVE', video: 'x' },
+    ],
+    [
+      { status: 'failed', attempts: 3, error: 'x' },
+      { type: 'START', at },
+    ],
+    [{ status: 'queued', video: 'x' }, { type: 'REDO' }],
+    [{ status: 'dropped' }, { type: 'START', at }],
+  ];
+  for (const [from, event] of rejected) {
+    assert.throws(() => topicTransition(from, event), InvalidTransitionError);
+  }
+});
+
+test('reads one topic per line and skips blanks and repeats', () => {
+  const first = newTopics('\uFEFFWhy the sea is salty\r\n\r\nwhy the SEA is salty\nFire', []);
+  assert.deepEqual(
+    first.map((t) => [t.id, t.name]),
+    [
+      [1, 'topic-01-why-the-sea-is-salty'],
+      [2, 'topic-02-fire'],
+    ],
+  );
+  assert.deepEqual(newTopics('fire\nGold', first), [
+    { id: 3, topic: 'Gold', name: 'topic-03-gold', state: { status: 'waiting', attempts: 0 } },
+  ]);
+});
+
+test('names stay safe as folders', () => {
+  assert.equal(topicName(4, '../Piña & "gold"?'), 'topic-04-pina-gold');
+  assert.equal(topicName(5, '雨'), 'topic-05-video');
+  assert.equal(
+    topicName(6, 'Why the sea is salty, Taglish, 45 seconds'),
+    'topic-06-why-the-sea-is-salty',
+  );
+  assert.equal(topicName(7, `why ${'very '.repeat(12)}long`), `topic-07-why${'-very'.repeat(9)}`);
+  assert.equal(topicName(8, 'a'.repeat(80)).length, 9 + 50);
+});
+
+test('queue names continue after the highest number used', () => {
+  assert.equal(nextQueueName(['001-a.mp4', '012-b.json', 'state.json'], 'topic-01-sea'), '013-sea');
+  assert.equal(nextQueueName([], 'topic-10-sea'), '001-sea');
+});
+
+async function setUp(topics: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'yt-topics-'));
+  const config = loadConfig({
+    YT_CLIENT_ID: 'id',
+    YT_CLIENT_SECRET: 'secret',
+    QUEUE_DIR: join(dir, 'uploads'),
+    TOPICS_DIR: join(dir, 'out'),
+  });
+  await writeFile(join(dir, 'list.txt'), topics);
+  const lines: string[] = [];
+  const run = (...args: string[]) => runTopics(config, args, (line) => lines.push(line));
+  await run('add', join(dir, 'list.txt'));
+  const states = async () => (await loadTopics(config.topicsDir)).map((t) => t.state.status);
+  return { config, lines, run, states };
+}
+
+async function finish(topicsDir: string, name: string, details: object) {
+  const folder = join(topicsDir, name);
+  await mkdir(folder, { recursive: true });
+  for (const file of [`${name}.mp4`, `${name}.png`, 'story.md']) {
+    await writeFile(join(folder, file), 'data');
+  }
+  await writeFile(join(folder, `${name}.json`), JSON.stringify(details));
+  // Clearly after START, whatever the disk rounds times to.
+  const later = new Date(Date.now() + 5000);
+  await utimes(join(folder, `${name}.mp4`), later, later);
+}
+
+test('a video reaches the queue only on approval, with the choices made then', async () => {
+  const { config, run, states } = await setUp('Sea');
+  await run('next');
+  await finish(config.topicsDir, 'topic-01-sea', {
+    title: 'The sea',
+    thumbnail: 'topic-01-sea.png',
+  });
+  await assert.rejects(run('approve', '1', 'public', 'not-kids'), /not review/);
+  await run('ready', '1');
+  await assert.rejects(access(config.queueDir));
+  await assert.rejects(run('approve', '1'), /Usage/);
+  await assert.rejects(run('approve', '1', 'public'), /Usage/);
+
+  await run('approve', '1', 'unlisted', 'not-kids');
+  assert.deepEqual((await readdir(config.queueDir)).sort(), [
+    '001-sea.json',
+    '001-sea.mp4',
+    '001-sea.png',
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8')), {
+    title: 'The sea',
+    thumbnail: '001-sea.png',
+    privacy: 'unlisted',
+    madeForKids: false,
+  });
+  assert.deepEqual(await states(), ['queued']);
+  await assert.rejects(run('approve', '1', 'public', 'kids'), /queued, not review/);
+});
+
+test('ready refuses missing files, choices that belong to the user, and an old render', async () => {
+  const { config, run, states } = await setUp('Sea');
+  await run('next');
+  await assert.rejects(run('ready', '1'), /mp4 is missing[\s\S]*json is missing/);
+  await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea', privacy: 'public' });
+  await assert.rejects(run('ready', '1'), /Remove privacy/);
+  await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea' });
+  const old = new Date('2020-01-01');
+  await utimes(join(config.topicsDir, 'topic-01-sea', 'topic-01-sea.mp4'), old, old);
+  await assert.rejects(run('ready', '1'), /earlier try/);
+  assert.deepEqual(await states(), ['making']);
+});
+
+test('next refuses a topic in progress, then recovers one from a run that died', async () => {
+  const { config, lines, run, states } = await setUp('Sea\nFire');
+  await run('next');
+  await assert.rejects(run('next'), /still being made/);
+  const muchLater = new Date(Date.now() + 4 * 60 * 60 * 1000);
+  await startNext(config, (line) => lines.push(line), muchLater);
+  assert.deepEqual(await states(), ['failed', 'making']);
+  await run('fail', '2', 'no', 'voice');
+  await run('next');
+  assert.deepEqual(await states(), ['making', 'failed']);
+});
+
+test('a redo passes on what to change', async () => {
+  const { config, lines, run } = await setUp('Sea');
+  await run('next');
+  await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea' });
+  await run('ready', '1');
+  await run('redo', '1', 'slower', 'ending');
+  await run('next');
+  assert.equal(lines.at(-1), 'change: slower ending');
+});
+
+test('next says so when nothing is left', async () => {
+  const { lines, run } = await setUp('Sea');
+  await run('drop', '1');
+  await run('next');
+  assert.equal(lines.at(-1), 'No topics waiting.');
+});
+
+test('the guard keeps the overnight agents away from the queue, yauto and git', () => {
+  for (const command of [
+    'cp a.mp4 queue/',
+    'copy a.mp4 ..\\..\\..\\queue\\a.mp4',
+    'npm run dev -- topics approve 1 public kids',
+    'node src/cli.ts upload',
+    'git push',
+  ]) {
+    assert.ok(blockedReason({ command }), command);
+  }
+  assert.ok(blockedReason({ file_path: 'C:\\x\\queue\\a.json' }));
+  for (const input of [
+    { command: 'videogen render sea.toml -o sea.mp4' },
+    { command: 'cd /c/Users/Admin/Desktop/youtube-auto/video/out/topic-01-sea && python art.py' },
+    { file_path: 'video/out/a/story.md', content: 'They stood in a queue.' },
+  ]) {
+    assert.equal(blockedReason(input), null);
+  }
+});

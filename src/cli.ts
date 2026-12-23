@@ -7,6 +7,7 @@ import { uploadNext } from './services/upload-next.ts';
 import { retryItem, showProgress, showQueue } from './services/report.ts';
 import { cutShort } from './services/cut-short.ts';
 import { makeSubtitles } from './services/make-subtitles.ts';
+import { runTopics } from './services/topics.ts';
 import { startDashboard } from './web/server.ts';
 
 const HELP = `Yauto
@@ -25,7 +26,8 @@ Commands:
   subtitles [video]          Write subtitles from the speech in queued videos
   status                     Show progress toward monetization
   shorts <video> <start> <end>
-                             Cut a vertical Short (e.g. shorts ep1.mp4 1:20 2:05)`;
+                             Cut a vertical Short (e.g. shorts ep1.mp4 1:20 2:05)
+  topics [action]            The overnight video list. Without an action, shows it`;
 
 const log = (line: string) => console.log(line);
 
@@ -65,6 +67,8 @@ async function main(args: string[]): Promise<void> {
       if (!video || !start || !end) throw new AppError('Usage: shorts <video> <start> <end>');
       return cutShort(config, video, start, end, log);
     }
+    case 'topics':
+      return runTopics(config, rest, log);
     default:
       throw new AppError(`Unknown command "${command}".\n\n${HELP}`);
   }

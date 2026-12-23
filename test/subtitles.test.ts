@@ -23,7 +23,15 @@ async function setup(files: Record<string, string>): Promise<Config> {
   const token = { accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
   await writeFile(tokenPath, JSON.stringify(token));
   for (const [name, body] of Object.entries(files)) await writeFile(join(queueDir, name), body);
-  return { clientId: 'i', clientSecret: 's', port: 1, queueDir, tokenPath, whisperModel: 'm.bin' };
+  return {
+    clientId: 'i',
+    clientSecret: 's',
+    port: 1,
+    queueDir,
+    topicsDir: queueDir,
+    tokenPath,
+    whisperModel: 'm.bin',
+  };
 }
 
 function fakeYouTube(captions: () => Response) {

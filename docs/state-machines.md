@@ -80,6 +80,39 @@ What must stay true:
 - Only `facebook-retry` sends an `unsure` video again.
 - While Facebook is connected, `uploaded → cleaned` on the queue item also needs `posted` here, unless the video isn't meant for Facebook.
 
+## Overnight topic
+
+Owner: `src/topics/topic-machine.ts`. Stored in `<TOPICS_DIR>/topics.json`. How the run works is in [overnight.md](overnight.md).
+
+| State     | Data                             | Meaning                                        |
+| --------- | -------------------------------- | ---------------------------------------------- |
+| `waiting` | `attempts`, `note`?              | Made on the next run. `note` is what to change |
+| `making`  | `attempts`, `startedAt`, `note`? | The agents are working on it                   |
+| `review`  |                                  | Finished, waiting for my decision              |
+| `failed`  | `attempts`, `error`, `note`?     | Couldn't be made, or the run stopped           |
+| `queued`  | `video`                          | Approved and copied to the queue (final)       |
+| `dropped` |                                  | Not wanted (final)                             |
+
+| From                            | Event                                        | To                      |
+| ------------------------------- | -------------------------------------------- | ----------------------- |
+| `waiting`                       | `START`                                      | `making` (attempts + 1) |
+| `failed`                        | `START` (attempts < 3)                       | `making` (attempts + 1) |
+| `making`                        | `READY`                                      | `review`                |
+| `making`                        | `FAILED`                                     | `failed`                |
+| `making`                        | `INTERRUPTED` (still `making` after 3 hours) | `failed`                |
+| `review`                        | `APPROVE`                                    | `queued`                |
+| `review` or `failed`            | `REDO`                                       | `waiting` (attempts 0)  |
+| `waiting`, `review` or `failed` | `DROP`                                       | `dropped`               |
+
+Any other pair throws `InvalidTransitionError`.
+
+What must stay true:
+
+- `queued` is only reached from `review`, through `topics approve`. Approving sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
+- `READY` checks that the video, thumbnail, story and details exist, and that the video is newer than `startedAt`.
+- One topic is `making` at a time.
+- The video is copied to the queue under a temporary name and renamed last, so an upload can't send half a file.
+
 ## Dashboard panel load
 
 Owner: `public/machines.js` (`loadTransition`). One per panel: the schedule and the Partner Program numbers.

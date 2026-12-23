@@ -14,6 +14,7 @@ async function setup() {
     clientSecret: 's',
     port: 5317,
     queueDir,
+    topicsDir: queueDir,
     tokenPath: '',
     whisperModel: '',
   };

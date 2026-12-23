@@ -53,6 +53,7 @@ async function signIn(tokenReply: () => Promise<Response>) {
     clientSecret: 's',
     port,
     queueDir: dir,
+    topicsDir: dir,
     tokenPath: join(dir, 'token.json'),
     whisperModel: '',
   };
@@ -110,6 +111,7 @@ async function expiredToken() {
       clientSecret: 's',
       port: 5317,
       queueDir: dir,
+      topicsDir: dir,
       tokenPath,
       whisperModel: '',
     },

@@ -9,6 +9,8 @@ export type Config = {
   clientSecret: string;
   port: number;
   queueDir: string;
+  // Where the overnight run keeps its topic list and the finished videos.
+  topicsDir: string;
   tokenPath: string;
   // The speech model for the subtitles command.
   whisperModel: string;
@@ -51,6 +53,7 @@ export function loadConfig(env: Env = process.env): Config {
     clientSecret: env.YT_CLIENT_SECRET!,
     port,
     queueDir: env.QUEUE_DIR || 'queue',
+    topicsDir: env.TOPICS_DIR || join('video', 'out'),
     tokenPath: env.TOKEN_PATH || defaultTokenPath(env),
     whisperModel: env.WHISPER_MODEL || join(homedir(), '.yauto', 'whisper.bin'),
     ...(facebook && { facebook }),

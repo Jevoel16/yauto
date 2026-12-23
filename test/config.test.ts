@@ -13,6 +13,7 @@ test('uses defaults for everything but the client keys', () => {
       clientSecret: 'secret',
       port: 5317,
       queueDir: 'queue',
+      topicsDir: join('video', 'out'),
       tokenPath: join('appdata', 'yauto', 'youtube.json'),
       whisperModel: join(homedir(), '.yauto', 'whisper.bin'),
     },

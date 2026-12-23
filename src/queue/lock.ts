@@ -14,14 +14,18 @@ async function lockName(queueDir: string): Promise<string> {
 }
 
 // Runs one task at a time per queue folder, across processes. The OS frees the lock if we crash.
-export async function withQueueLock<T>(queueDir: string, task: () => Promise<T>): Promise<T> {
+export async function withQueueLock<T>(
+  queueDir: string,
+  task: () => Promise<T>,
+  busy = 'An upload is already running. Try again when it finishes.',
+): Promise<T> {
   const name = await lockName(queueDir);
   const server = createServer((socket) => socket.destroy());
   await new Promise<void>((resolve, reject) => {
     server.once('error', (error: NodeJS.ErrnoException) =>
       reject(
         error.code === 'EADDRINUSE'
-          ? new ConflictError('An upload is already running. Try again when it finishes.')
+          ? new ConflictError(busy)
           : new AppError(`Couldn't lock the queue: ${error.message}`),
       ),
     );
