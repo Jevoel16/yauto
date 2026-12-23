@@ -196,11 +196,14 @@ test('next refuses a topic in progress, then recovers one from a run that died',
   assert.deepEqual(await states(), ['making', 'failed']);
 });
 
-test('a topic added with its choices is queued when it is made, and its files go after the upload', async () => {
+test('a topic added with its choices still waits for approval, and its files go after the upload', async () => {
   const { config, run, states } = await setUp('Sea', 'public', 'not-kids');
   await run('next');
   await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea' });
   await run('ready', '1');
+  assert.deepEqual(await states(), ['review']);
+  await assert.rejects(access(config.queueDir));
+  await run('approve', '1');
   assert.deepEqual(await states(), ['queued']);
   const details = JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8'));
   assert.deepEqual([details.privacy, details.madeForKids], ['public', false]);

@@ -9,7 +9,7 @@ import type { TopicState } from './topic-machine.ts';
 export type Release = { privacy: Privacy; madeForKids: boolean };
 
 // `name` is the topic's folder, and the name of every file in it.
-// With `release`, the user said in advance to queue the video as soon as it's made.
+// `release` holds choices made when the topic was added. The video still waits for approval.
 export type Topic = {
   id: number;
   topic: string;

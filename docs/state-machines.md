@@ -110,7 +110,7 @@ Any other pair throws `InvalidTransitionError`.
 
 What must stay true:
 
-- `queued` is only reached from `review`: through `topics approve`, or straight after `READY` for a topic added with its release choices. Queueing sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
+- `queued` is only reached from `review`, through `topics approve`. Approving sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
 - `READY` checks that the video, thumbnail, subtitles, story and details exist, and that the video is newer than `startedAt`.
 - One topic is `making` at a time.
 - Topics are never removed from the file, so a subject can't be added twice.

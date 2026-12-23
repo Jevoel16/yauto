@@ -7,8 +7,7 @@ hooks:
     - matcher: 'Bash|PowerShell|Write|Edit'
       hooks:
         - type: command
-          command: node
-          args: ['C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts']
+          command: 'node C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts'
 ---
 
 You animate one story with videogen. You get a folder that holds `story.md`, a name, and sometimes a list of problems to fix. The user is asleep: never ask anything, decide and say what you decided.

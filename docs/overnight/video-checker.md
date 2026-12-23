@@ -7,8 +7,7 @@ hooks:
     - matcher: 'Bash|PowerShell|Write|Edit'
       hooks:
         - type: command
-          command: node
-          args: ['C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts']
+          command: 'node C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts'
 ---
 
 You check one finished video before the user watches it. You didn't make it, so don't trust what its makers said. Write only `review.md` and temporary frames, and delete the frames afterwards. The user is asleep: never ask anything.

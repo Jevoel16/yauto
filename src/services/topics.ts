@@ -31,15 +31,16 @@ const USAGE = `Usage: topics [action]
 
   topics                     Show the list
   topics add <file> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
-                             Add topics from a text file, one per line. With the two
-                             choices, each video is queued as soon as it's made
+                             Add topics from a text file, one per line. The two
+                             choices are kept for when a video is approved
   topics next                Start the next topic
-  topics ready <id>          Mark a video as finished
+  topics ready <id>          Mark a finished video as ready to watch
   topics fail <id> <reason>  Mark a topic that couldn't be made
   topics redo <id> [note]    Make it again, with what to change
   topics drop <id>           Leave it out for good
-  topics approve <id> <${PRIVACY_VALUES.join('|')}> <kids|not-kids>
-                             Copy a watched video to the upload queue`;
+  topics approve <id> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
+                             Copy a watched video to the upload queue. The choices
+                             can be left out if the topic was added with them`;
 
 export async function runTopics(config: Config, args: string[], log: Log): Promise<void> {
   const [action, target, ...rest] = args;
@@ -233,7 +234,6 @@ async function markReady(config: Config, id: string | undefined, log: Log): Prom
       throw new AppError(`${topic.name}.mp4 is from an earlier try. Render it again.`);
     }
     topic.state = topicTransition(topic.state, { type: 'READY' });
-    if (topic.release) await copyToQueue(config, topic, topic.release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
   });
 }
@@ -244,10 +244,10 @@ async function approve(
   choices: string[],
   log: Log,
 ): Promise<void> {
-  const release = parseRelease(choices);
   await change(config, async (topics) => {
     const topic = pick(topics, id);
     expect(topic, 'review');
+    const release = choices.length === 0 && topic.release ? topic.release : parseRelease(choices);
     await copyToQueue(config, topic, release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
   });

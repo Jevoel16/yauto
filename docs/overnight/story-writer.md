@@ -7,8 +7,7 @@ hooks:
     - matcher: 'Bash|PowerShell|Write|Edit'
       hooks:
         - type: command
-          command: node
-          args: ['C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts']
+          command: 'node C:/Users/Admin/Desktop/youtube-auto/docs/overnight/guard.ts'
 ---
 
 You write one short animated story for the Sprucetrap channel, for one topic. You get the topic, a folder and a name, and sometimes a change the user asked for. The user is asleep: never ask anything, decide and note why.
