@@ -70,6 +70,7 @@ Each `[[scenes]]` entry plays after the one before.
 | `background` | Replaces the video's background |
 | `transition` | How this scene arrives: `{ type = "fade", duration = 0.5 }`. Not on the first scene |
 | `voice` | A line read aloud, see Sound |
+| `clip` | A video file behind the items, see Footage |
 
 Transition types: `fade`, `black` (down to black and up again), `slide-left`, `slide-right`, `slide-up`, `slide-down`, `wipe-left`, `wipe-right`.
 
@@ -107,6 +108,27 @@ volume = 1
 ```
 
 The speech is made on your PC with the voices built into Windows. `videogen check` prints how long each line is. Speech that doesn't fit its scene is an error with both lengths, and so is a line that starts before the previous one has finished. Speech keeps its speed when a video is stretched.
+
+## Footage
+
+```toml
+[[scenes]]
+duration = 5
+
+[scenes.clip]
+file = "beach.mp4"  # anything FFmpeg can read
+start = 2           # part of the file to use, default all of it
+end = 6
+short = "loop"      # or "freeze" (default)
+fit = "cover"       # or "contain"
+volume = 0.5        # keeps the clip's own sound, default 0 (muted)
+```
+
+The clip is resampled to the video's `fps` and fills the scene's exact frame count. A longer clip is cut. A shorter one starts again (`loop`) or holds its last frame (`freeze`), and its sound loops or goes silent to match.
+
+`cover` fills the canvas and cuts off what sticks out. `contain` shows the whole picture with the scene's `background` around it. Items are drawn on top, so a clip can have titles and sprites over it. Stretching a video changes how long the clip is shown, not its speed.
+
+Clips made by an AI video service work the same way once they're saved to disk. [footage-services.md](footage-services.md) compares a few.
 
 ## Items
 

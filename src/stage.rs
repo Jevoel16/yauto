@@ -1,6 +1,7 @@
 //! Draws one scene, frame by frame.
 
 use crate::anim::{fade, pose_at};
+use crate::footage::{self, Footage};
 use crate::image;
 use crate::scene::{Font, Item, Kind, Scene};
 use crate::sprite;
@@ -13,6 +14,8 @@ use tiny_skia::{
 
 pub struct Stage<'a> {
     background: Pixmap,
+    label: &'a str,
+    footage: Option<Footage<'a>>,
     actors: Vec<Actor<'a>>,
     canvas: Pixmap,
     fps: f64,
@@ -44,6 +47,12 @@ impl<'a> Stage<'a> {
         let blank = || Pixmap::new(canvas.width, canvas.height).ok_or("the canvas is too large");
         let mut background = blank()?;
         paint_background(&mut background, scene.background);
+        let footage = scene
+            .clip
+            .as_ref()
+            .map(|clip| Footage::open(clip, canvas, fps))
+            .transpose();
+        let footage = footage.map_err(|e| format!("{}, clip, file: {e}", scene.label))?;
         let actors = scene
             .items
             .iter()
@@ -51,6 +60,8 @@ impl<'a> Stage<'a> {
             .collect::<Result<_, _>>()?;
         Ok(Stage {
             background,
+            label: &scene.label,
+            footage,
             actors,
             canvas: blank()?,
             fps: f64::from(fps),
@@ -58,14 +69,21 @@ impl<'a> Stage<'a> {
     }
 
     /// Paints frame `n` of this scene.
-    pub fn paint(&mut self, n: u64) {
+    pub fn paint(&mut self, n: u64) -> Result<(), String> {
         self.canvas
             .data_mut()
             .copy_from_slice(self.background.data());
+        if let Some(footage) = &mut self.footage {
+            let frame = footage
+                .frame(n)
+                .map_err(|e| format!("{}, clip, file: {e}", self.label))?;
+            footage::cover(self.canvas.data_mut(), frame);
+        }
         let t = n as f64 / self.fps;
         for actor in &self.actors {
             actor.draw(&mut self.canvas, t);
         }
+        Ok(())
     }
 
     pub fn pixels(&self) -> &[u8] {

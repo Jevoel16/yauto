@@ -47,6 +47,11 @@
 - Choice: start `powershell.exe` with a fixed script (`src/speak.ps1`) and send the text on stdin. The text is never part of a command, so it can't run as one.
 - Trade-off: about a second per line, and only the older desktop voices are available.
 
+## Footage comes from disk only
+- Problem: AI video services change fast. Two of the best known APIs closed in autumn 2026.
+- Choice: a `clip` scene takes any file, and FFmpeg resamples it to the video's size and fps. A service's output works without videogen knowing the service.
+- Trade-off: making the clip is a manual step until one service is chosen. See [footage-services.md](footage-services.md).
+
 ## videogen reads sprite specs itself
 - Problem: sprites are made with spritegen, as TOML.
 - Options: depend on the spritegen crate, run `spritegen.exe`, or read the format here.

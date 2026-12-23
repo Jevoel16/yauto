@@ -32,6 +32,8 @@ pub struct Track {
     pub file: PathBuf,
     /// Seconds to skip at the start of the file.
     pub skip: f64,
+    /// Seconds to use after that. `None` plays to the end of the file.
+    pub length: Option<f64>,
     pub looped: bool,
     pub volume: f32,
     /// Volume left while someone speaks, 0 to 1.
@@ -164,7 +166,8 @@ impl Player<'_> {
         while filled < bytes.len() {
             let fresh = self.reader.is_none();
             if fresh {
-                let reader = Reader::sound(tools, &track.file, track.skip).map_err(fail)?;
+                let reader =
+                    Reader::sound(tools, &track.file, track.skip, track.length).map_err(fail)?;
                 self.reader = Some(reader);
             }
             let Some(reader) = &mut self.reader else {
@@ -229,6 +232,7 @@ mod tests {
             label: "audio".into(),
             file: "a.wav".into(),
             skip: 0.0,
+            length: None,
             looped: true,
             volume: 0.5,
             duck: 0.2,

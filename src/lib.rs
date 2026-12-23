@@ -1,6 +1,7 @@
 pub mod anim;
 pub mod audio;
 pub mod ffmpeg;
+pub mod footage;
 pub mod image;
 pub mod render;
 pub mod scene;

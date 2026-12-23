@@ -29,6 +29,36 @@ pub struct Scene {
     pub background: Background,
     pub items: Vec<Item>,
     pub voice: Option<Voice>,
+    pub clip: Option<Clip>,
+}
+
+/// Footage behind the items. `skip` and `length` are seconds in the file.
+#[derive(Debug)]
+pub struct Clip {
+    pub file: PathBuf,
+    pub skip: f64,
+    pub length: Option<f64>,
+    pub short: Short,
+    pub fit: Fit,
+}
+
+/// What to do when the clip is shorter than its scene.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Short {
+    #[default]
+    Freeze,
+    Loop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// Fills the canvas and cuts off what sticks out.
+    #[default]
+    Cover,
+    /// Shows the whole clip with the background around it.
+    Contain,
 }
 
 /// A line read aloud. `start` is in scene seconds.
@@ -205,6 +235,19 @@ struct RawAudio {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawClip {
+    file: String,
+    start: Option<Span>,
+    end: Option<Span>,
+    #[serde(default)]
+    short: Short,
+    #[serde(default)]
+    fit: Fit,
+    volume: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawVoice {
     text: String,
     #[serde(default)]
@@ -223,6 +266,7 @@ struct RawScene {
     transition: Option<RawTransition>,
     background: Option<Background>,
     voice: Option<RawVoice>,
+    clip: Option<RawClip>,
     #[serde(default)]
     items: Vec<RawItem>,
 }
@@ -347,6 +391,20 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
         };
         let voice = scene.voice.map(|v| check_voice(v, &clock)).transpose();
         let voice = voice.map_err(|e| format!("{}, voice, {e}", labels[i]))?;
+        let fades = (
+            slot.transition,
+            slots.get(i + 1).map_or(0, |next| next.transition),
+        );
+        let clip = match scene.clip {
+            Some(clip) => {
+                let label = format!("{}, clip", labels[i]);
+                let (clip, sound) = check_clip(clip, &label, slot, fades, raw.fps, folder)
+                    .map_err(|e| format!("{label}, {e}"))?;
+                tracks.extend(sound);
+                Some(clip)
+            }
+            None => None,
+        };
         scenes.push(Scene {
             label: labels[i].clone(),
             slot,
@@ -354,6 +412,7 @@ pub fn parse(text: &str, folder: &Path, duration: Option<Span>) -> Result<Video,
             background: scene.background.or(raw.background).unwrap_or(black),
             items,
             voice,
+            clip,
         });
     }
     Ok(Video {
@@ -379,6 +438,7 @@ fn check_audio(raw: &RawAudio, frames: u64, fps: u32, folder: &Path) -> Result<T
         label: "audio".into(),
         file: folder.join(&raw.file),
         skip: raw.start.map_or(0.0, |s| s.seconds(fps)),
+        length: None,
         looped: raw.looped.unwrap_or(true),
         volume: volume(raw.volume)?,
         duck: opacity("duck", raw.duck)?.unwrap_or(0.25),
@@ -387,6 +447,47 @@ fn check_audio(raw: &RawAudio, frames: u64, fps: u32, folder: &Path) -> Result<T
         fade_in,
         fade_out,
     })
+}
+
+/// The clip, plus its own sound when `volume` is set.
+fn check_clip(
+    raw: RawClip,
+    label: &str,
+    slot: Slot,
+    fades: (u64, u64),
+    fps: u32,
+    folder: &Path,
+) -> Result<(Clip, Option<Track>), String> {
+    let skip = raw.start.map_or(0.0, |s| s.seconds(fps));
+    let length = raw.end.map(|end| end.seconds(fps) - skip);
+    if length.is_some_and(|length| length <= 0.0) {
+        return Err(format!("end: it must be after start, {} s", tidy(skip)));
+    }
+    let file = folder.join(raw.file);
+    let volume = volume(Some(raw.volume.unwrap_or(0.0)))?;
+    let track = (volume > 0.0).then(|| Track {
+        label: label.into(),
+        file: file.clone(),
+        skip,
+        length,
+        looped: raw.short == Short::Loop,
+        volume,
+        duck: 0.25,
+        start: sample_count(slot.start, fps),
+        end: sample_count(slot.end(), fps),
+        fade_in: fades.0 as f64 / f64::from(fps),
+        fade_out: fades.1 as f64 / f64::from(fps),
+    });
+    Ok((
+        Clip {
+            file,
+            skip,
+            length,
+            short: raw.short,
+            fit: raw.fit,
+        },
+        track,
+    ))
 }
 
 fn check_voice(raw: RawVoice, clock: &Clock) -> Result<Voice, String> {
@@ -931,6 +1032,30 @@ size = ["50%", 20]
         assert!(err.starts_with("scene 1, voice: TOML parse error"), "{err}");
         let err = read(&text.replace("start = 0.5\n[[", "rate = 11\n[[")).unwrap_err();
         assert!(err.starts_with("scene 1 \"one\", voice, rate: 11"), "{err}");
+    }
+
+    #[test]
+    fn clip_sound_is_placed_on_its_scene() {
+        let clip = "name = \"two\"\nclip = { file = \"a.mp4\", start = 1, end = 3, volume = 0.5 }";
+        let text = TWO.replace("name = \"two\"", clip);
+        let video = read(&text).unwrap();
+        assert_eq!(video.scenes[1].clip.as_ref().unwrap().length, Some(2.0));
+        let track = &video.tracks[0];
+        assert_eq!(
+            (track.start, track.end, track.fade_in),
+            (72_000, 168_000, 0.5)
+        );
+        assert!(
+            read(&text.replace(", volume = 0.5", ""))
+                .unwrap()
+                .tracks
+                .is_empty()
+        );
+        let err = read(&text.replace("end = 3", "end = 1")).unwrap_err();
+        assert_eq!(
+            err,
+            "scene 2 \"two\", clip, end: it must be after start, 1 s"
+        );
     }
 
     #[test]

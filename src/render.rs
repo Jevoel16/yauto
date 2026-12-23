@@ -33,7 +33,7 @@ impl<'a> Renderer<'a> {
         }
         self.open.sort_by_key(|(i, _)| *i);
         for (i, stage) in &mut self.open {
-            stage.paint(n - scenes[*i].slot.start);
+            stage.paint(n - scenes[*i].slot.start)?;
         }
         match self.open.as_slice() {
             [(_, only)] => Ok(only.pixels()),

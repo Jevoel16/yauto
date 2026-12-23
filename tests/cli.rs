@@ -56,8 +56,10 @@ fn check_describes_the_example() {
 fn check_accepts_every_example() {
     for entry in std::fs::read_dir("examples").unwrap() {
         let path = entry.unwrap().path();
-        // Voice-over needs a Windows voice, which has its own test below.
-        let speaks = path.file_stem().is_some_and(|name| name == "voice");
+        // These two need a Windows voice and FFmpeg, and have their own tests below.
+        let speaks = path
+            .file_stem()
+            .is_some_and(|name| name == "voice" || name == "footage");
         if path.extension().is_some_and(|e| e == "toml") && !speaks {
             assert!(ok(&["check", path.to_str().unwrap()]).starts_with("ok: "));
         }
@@ -253,4 +255,53 @@ fn speech_has_to_fit_its_scene() {
         text.contains("name: \"Nobody\": no installed voice matches it"),
         "{text}"
     );
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn a_short_clip_loops_or_freezes_to_fill_its_scene() {
+    let dir = TempDir::new("clip");
+    let clip = std::env::current_dir()
+        .unwrap()
+        .join("examples/assets/clip.mp4");
+    let scene = |short: &str| {
+        format!(
+            "size = \"64x48\"\nfps = 30\nduration = 7.3\n[[scenes]]\n[scenes.clip]\n\
+             file = '{}'\nshort = \"{short}\"\nvolume = 1\n",
+            clip.display()
+        )
+    };
+    let frames = |short: &str, wanted: [u64; 4]| {
+        let video = videogen::scene::parse(&scene(short), Path::new(""), None).unwrap();
+        let mut renderer = videogen::render::Renderer::new(&video);
+        wanted.map(|n| renderer.frame(n).unwrap().to_vec())
+    };
+    // The clip is 3 s long, which is 90 frames at 30 fps.
+    let [a, b, a_again, b_again] = frames("loop", [10, 60, 100, 150]);
+    assert!(a == a_again && b == b_again && a != b);
+    let [a, last, held, held_on] = frames("freeze", [10, 89, 90, 218]);
+    assert!(a != last && last == held && held == held_on);
+
+    for short in ["loop", "freeze"] {
+        let (spec, out) = (dir.file("clip.toml"), dir.file("clip.mp4"));
+        std::fs::write(&spec, scene(short)).unwrap();
+        ok(&["render", &spec, "-o", &out]);
+        assert_eq!(probe(&out).0, 219);
+        assert_eq!(probe_sound(&out).0, 350_400);
+    }
+
+    let spec = dir.file("late.toml");
+    std::fs::write(&spec, scene("loop").replace("volume = 1", "start = 9")).unwrap();
+    let text = error(&["check", &spec]);
+    assert!(
+        text.contains("scene 1, clip, file: ") && text.contains("no picture after 9 s"),
+        "{text}"
+    );
+}
+
+#[test]
+#[ignore = "needs FFmpeg and a Windows voice"]
+fn the_voice_and_footage_examples_are_valid() {
+    ok(&["check", "examples/voice.toml"]);
+    ok(&["check", "examples/footage.toml"]);
 }

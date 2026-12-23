@@ -1,7 +1,8 @@
 //! Everything that starts FFmpeg. Arguments are passed as a list, never through a shell.
 
 use crate::audio::RATE;
-use crate::scene::Video;
+use crate::scene::{Clip, Fit, Video};
+use crate::values::Canvas;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -157,27 +158,54 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Stereo 32-bit float samples at `RATE`, from `skip` seconds into the file.
-    pub fn sound(tools: &Tools, file: &Path, skip: f64) -> Result<Self, String> {
+    /// Stereo 32-bit float samples at `RATE`. `skip` and `length` are seconds in the file.
+    pub fn sound(
+        tools: &Tools,
+        file: &Path,
+        skip: f64,
+        length: Option<f64>,
+    ) -> Result<Self, String> {
         let rate = RATE.to_string();
         let output = ["-map", "0:a:0", "-ac", "2", "-ar", &rate, "-f", "f32le"];
-        Reader::start(tools, file, skip, &output)
+        Reader::start(tools, file, skip, length, &output)
     }
 
-    fn start(tools: &Tools, file: &Path, skip: f64, output: &[&str]) -> Result<Self, String> {
+    /// RGBA frames at the video's own size and speed.
+    pub fn video(tools: &Tools, clip: &Clip, canvas: Canvas, fps: u32) -> Result<Self, String> {
+        let (w, h) = (canvas.width, canvas.height);
+        let fit = match clip.fit {
+            Fit::Cover => {
+                format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+            }
+            Fit::Contain => format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease,format=rgba,\
+                 pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0"
+            ),
+        };
+        // The first scale turns non-square pixels into square ones.
+        let filter = format!("fps={fps},scale=iw*sar:ih,setsar=1,{fit}");
+        let output = [
+            "-map", "0:v:0", "-vf", &filter, "-pix_fmt", "rgba", "-f", "rawvideo",
+        ];
+        Reader::start(tools, &clip.file, clip.skip, clip.length, &output)
+    }
+
+    fn start(
+        tools: &Tools,
+        file: &Path,
+        skip: f64,
+        length: Option<f64>,
+        output: &[&str],
+    ) -> Result<Self, String> {
         if !file.is_file() {
             return Err(format!("couldn't find {}", file.display()));
         }
         let mut child = Command::new(&tools.ffmpeg)
             .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
             // Only local files: a playlist can't make FFmpeg open the network.
-            .args([
-                "-protocol_whitelist",
-                "file,pipe",
-                "-ss",
-                &skip.to_string(),
-                "-i",
-            ])
+            .args(["-protocol_whitelist", "file,pipe", "-ss", &skip.to_string()])
+            .args(length.iter().flat_map(|l| ["-t".to_owned(), l.to_string()]))
+            .arg("-i")
             .arg(file)
             .args(output)
             .arg("pipe:1")
