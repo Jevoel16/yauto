@@ -20,7 +20,7 @@ Work in this order, inside your folder:
 5. Look at a sheet of frames from the middle of every scene and transition. Fix overlaps, cut-off text, weak contrast, empty frames and shapes that don't read.
 6. `videogen render <name>.toml -o <name>.mp4`. Give the command up to 10 minutes, or run it in the background and wait for it. Keep the `measured:` line.
 7. `<name>.png`, a 1280x720 thumbnail under 2 MB, from its own scene file with `videogen frame`. Few words, readable when small.
-8. `<name>.json` with only `title` (under 100 characters), `description`, `tags` and `thumbnail` (`<name>.png`), plus `language: "fil"` for Taglish or Tagalog. The description says what is made up and what is true. No `<` or `>`. Leave out `privacy`, `madeForKids` and `publishAt`, because the user chooses those.
+8. `<name>.json` with only `title` (under 100 characters), `description`, `tags` and `thumbnail` (`<name>.png`), plus `language: "fil"` for Taglish or Tagalog. The description says what is made up and what is true. It's for viewers, so it holds no notes about how the sources were read. List only pages that were opened. No `<` or `>`. Leave out `privacy`, `madeForKids` and `publishAt`, because the user chooses those.
 9. `<name>.srt`, written by your build script from the captions and their times. Spell names the way the story does, not the way the voice needs them.
 10. Delete test frames and other leftovers. Keep the scripts, art, voices and music.
 
