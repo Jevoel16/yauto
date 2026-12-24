@@ -5,7 +5,7 @@ import { AppError, ConflictError } from '../errors.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import { PRIVACY_VALUES, parseMetadata, type Privacy } from '../queue/metadata.ts';
 import { loadState } from '../queue/queue.ts';
-import { readSubtitles } from '../queue/subtitles.ts';
+import { readSubtitles, wrongCue } from '../queue/subtitles.ts';
 import {
   MAX_TOPIC_ATTEMPTS,
   canStart,
@@ -227,9 +227,10 @@ async function checkFiles(folder: string, name: string): Promise<Record<string, 
     problems.push(`${name}.png is over 2 MB.`);
   }
   try {
-    if ((await readSubtitles(join(folder, `${name}.mp4`))) === null) {
-      problems.push(`${name}.srt is missing.`);
-    }
+    const srt = await readSubtitles(join(folder, `${name}.mp4`));
+    const wrong = srt && wrongCue(srt);
+    if (srt === null) problems.push(`${name}.srt is missing.`);
+    if (wrong) problems.push(`${name}.srt has a wrong time: ${wrong}`);
   } catch (error) {
     problems.push((error as Error).message);
   }

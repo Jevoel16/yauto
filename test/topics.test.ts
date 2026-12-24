@@ -9,6 +9,7 @@ import { InvalidTransitionError } from '../src/queue/item-machine.ts';
 import { deleteReleased, runTopics, startNext } from '../src/services/topics.ts';
 import { topicTransition, type TopicEvent, type TopicState } from '../src/topics/topic-machine.ts';
 import { loadTopics, newTopics, nextQueueName, topicName } from '../src/topics/topics.ts';
+import { wrongCue } from '../src/queue/subtitles.ts';
 import { blockedReason } from '../docs/overnight/guard.ts';
 
 const at = '2026-12-23T14:00:00.000Z';
@@ -297,4 +298,11 @@ test('the guard keeps the overnight agents away from the queue, yauto and git', 
   ]) {
     assert.equal(blockedReason(input), null);
   }
+});
+
+test('finds a subtitle that ends before it starts or is out of order', () => {
+  const cue = (from: string, to: string) => `1\n00:00:${from} --> 00:00:${to}\nHi\n\n`;
+  assert.equal(wrongCue(cue('01,000', '02,000') + cue('02,000', '03,500')), null);
+  assert.match(wrongCue(cue('58,110', '58,000'))!, /58,110/);
+  assert.match(wrongCue(cue('05,000', '06,000') + cue('04,000', '07,000'))!, /04,000/);
 });

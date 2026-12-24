@@ -28,3 +28,18 @@ export async function readSubtitles(videoPath: string): Promise<string | null> {
     throw error;
   }
 }
+
+const seconds = (time: string): number => {
+  const [h, m, s] = time.replace(',', '.').split(':').map(Number);
+  return h! * 3600 + m! * 60 + s!;
+};
+
+// The first subtitle that ends before it starts, or starts before the one above it. Null when all are fine.
+export function wrongCue(srt: string): string | null {
+  let last = 0;
+  for (const [cue, from, to] of srt.matchAll(/^([\d:,]{12}) --> ([\d:,]{12})/gm)) {
+    if (seconds(to!) <= seconds(from!) || seconds(from!) < last) return cue;
+    last = seconds(from!);
+  }
+  return null;
+}
