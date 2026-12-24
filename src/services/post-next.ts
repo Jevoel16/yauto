@@ -19,7 +19,8 @@ import {
   type PostState,
 } from '../queue/post-machine.ts';
 import { loadPosts, planPost, postOf, savePosts, type Posts } from '../queue/posts.ts';
-import { listItems, readMetadata, type QueueItem } from '../queue/queue.ts';
+import { listItems, readMetadata, type QueueItem, type ReadyItem } from '../queue/queue.ts';
+import { planReleases } from '../queue/releases.ts';
 import { readSubtitles } from '../queue/subtitles.ts';
 
 type Log = (line: string) => void;
@@ -29,7 +30,7 @@ type ReadInfo = (path: string) => Promise<VideoInfo>;
 const NOT_CONNECTED = 'Facebook isn’t connected yet. Run: npm run dev -- facebook-auth';
 const messageOf = (error: unknown) => (error as Error).message;
 
-// Posts the next queued video to the Facebook Page, and checks on the ones sent before.
+// Posts today's video and its other versions to the Facebook Page, and checks on the ones sent before.
 export function postNext(config: Config, log: Log, read: ReadInfo = readInfo): Promise<void> {
   return withQueueLock(config.queueDir, () => postLocked(config, log, read));
 }
@@ -47,11 +48,21 @@ async function postLocked(config: Config, log: Log, read: ReadInfo): Promise<voi
 
   for (const item of items) await settle(login, item, posts, apply, log);
 
-  const item = await findNext(items, posts, log);
-  if (!item?.metaPath) {
-    log('Nothing to post to Facebook.');
-    return;
-  }
+  const today = await findToday(items, posts, log);
+  if (today.length === 0) log('Nothing to post to Facebook.');
+  for (const item of today) await postItem({ login, appId, apply, read, log }, item);
+}
+
+type PostContext = {
+  login: FacebookLogin;
+  appId: string;
+  apply: Apply;
+  read: ReadInfo;
+  log: Log;
+};
+
+async function postItem(context: PostContext, item: ReadyItem): Promise<void> {
+  const { login, appId, apply, read, log } = context;
   const { title, description } = await readMetadata(item.metaPath, new Date(0));
   const text = { title, description };
 
@@ -142,19 +153,26 @@ async function sendSubtitles(
   }
 }
 
-async function findNext(items: QueueItem[], posts: Posts, log: Log): Promise<QueueItem | null> {
+async function findToday(items: QueueItem[], posts: Posts, log: Log): Promise<ReadyItem[]> {
+  const ready: ReadyItem[] = [];
   for (const item of items) {
     if (!canPost(postOf(posts, item))) continue;
     try {
       const plan = await planPost(item, posts);
-      if (plan.status === 'ready') return item;
-      log(`Skipped ${item.name}: ${plan.reason}.`);
+      if (plan.status === 'ready' && item.metaPath) {
+        ready.push({ ...item, metaPath: item.metaPath });
+      } else if (plan.status !== 'ready') log(`Skipped ${item.name}: ${plan.reason}.`);
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       log(`Skipped ${item.name}. ${error.message}`);
     }
   }
-  return null;
+  const sent = Object.values(posts).filter((post) => !canPost(post));
+  const [today = []] = planReleases(
+    ready.map((item) => item.name),
+    sent.map((post) => post.name),
+  );
+  return today.map((name) => ready.find((item) => item.name === name)!);
 }
 
 export function retryPost(config: Config, name: string, log: Log): Promise<void> {

@@ -325,3 +325,67 @@ test('running out of quota does not use up attempts', async () => {
   const saved = (await loadState(config.queueDir))['a.mp4'];
   assert.equal(saved?.status === 'failed' && saved.attempts, 0);
 });
+
+test('both versions go out in one run, each into its playlist', async () => {
+  const files: Record<string, string> = {};
+  for (const [name, playlist] of [
+    ['1-sea', 'Origins'],
+    ['1-sea-taglish', 'Pinagmulan'],
+    ['2-moon', 'Origins'],
+  ]) {
+    files[`${name}.mp4`] = `video ${name}`;
+    files[`${name}.json`] = JSON.stringify({ title: name, playlist });
+  }
+  const config = await setup(files);
+  const youTube = fakeYouTube();
+  const upload = globalThis.fetch;
+  const made: string[] = [];
+  const added: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const body = () => JSON.parse(String(init?.body));
+    if (input.includes('/playlists?part=snippet&mine')) {
+      return Response.json({ items: [{ id: 'P1', snippet: { title: 'Origins' } }] });
+    }
+    if (input.includes('/playlists?')) {
+      made.push(body().snippet.title);
+      return Response.json({ id: 'P2' });
+    }
+    if (input.includes('/playlistItems?part=id')) return Response.json({ items: [] });
+    if (input.includes('/playlistItems?')) {
+      added.push(body().snippet.playlistId);
+      return Response.json({ id: 'x' });
+    }
+    return upload(input, init);
+  });
+  await uploadNext(config, () => {});
+  assert.equal(youTube.mock.callCount(), 4);
+  assert.deepEqual(made, ['Pinagmulan']);
+  assert.deepEqual(added.sort(), ['P1', 'P2']);
+  const state = await loadState(config.queueDir);
+  assert.deepEqual(Object.keys(state).sort(), ['1-sea-taglish.mp4', '1-sea.mp4']);
+  assert.ok(Object.values(state).every((s) => s.status === 'uploaded' && s.playlistSet));
+});
+
+test('a playlist problem leaves the video uploaded', async () => {
+  const config = await setup({
+    'a.mp4': 'video',
+    'a.json': JSON.stringify({ title: 'A', playlist: 'Origins' }),
+  });
+  fakeYouTube();
+  const lines: string[] = [];
+  await uploadNext(config, (line) => lines.push(line));
+  assert.equal((await loadState(config.queueDir))['a.mp4']?.status, 'uploaded');
+  assert.ok(lines.some((l) => l.includes("isn't in its playlist yet")));
+});
+
+test('the dashboard sends only the video the user confirmed', async () => {
+  const config = await setup({
+    '1-a.mp4': 'video',
+    '1-a.json': JSON.stringify({ title: 'A' }),
+    '1-a-taglish.mp4': 'video 2',
+    '1-a-taglish.json': JSON.stringify({ title: 'A' }),
+  });
+  fakeYouTube();
+  await uploadNext(config, () => {}, { expected: '1-a.mp4' });
+  assert.deepEqual(Object.keys(await loadState(config.queueDir)), ['1-a.mp4']);
+});

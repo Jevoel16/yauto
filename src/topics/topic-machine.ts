@@ -7,7 +7,7 @@ export type TopicState =
   | { status: 'review' }
   | { status: 'failed'; attempts: number; error: string; note?: string }
   | { status: 'queued'; video: string }
-  | { status: 'released'; videoId: string }
+  | { status: 'released'; video: string; videoId: string }
   | { status: 'dropped' };
 
 export type TopicEvent =
@@ -82,7 +82,9 @@ export function topicTransition(state: TopicState, event: TopicEvent): TopicStat
       if (event.type === 'DROP') return { status: 'dropped' };
       break;
     case 'queued':
-      if (event.type === 'RELEASED') return { status: 'released', videoId: event.videoId };
+      if (event.type === 'RELEASED') {
+        return { status: 'released', video: state.video, videoId: event.videoId };
+      }
       break;
     case 'released':
     case 'dropped':

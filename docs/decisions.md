@@ -85,3 +85,10 @@
 - Options: one agent for a whole video, or a writer, an animator and a checker.
 - Choice: three. Nobody approves the story at night, so the video gets checked by an agent that didn't make it.
 - Trade-off: each agent reads the instructions and files again, which uses more of my Claude limit.
+
+## Two versions share a queue number
+
+- Problem: the English and Taglish versions of a video should go out on the same day, but one can be ready later.
+- Options: a field that links two videos, a fixed limit of two uploads a day, or the number at the front of the file name.
+- Choice: the number. It works for videos I add by hand, and a day never mixes two half pairs.
+- Trade-off: a late version makes that day's upload three videos.

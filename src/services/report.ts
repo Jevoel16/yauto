@@ -14,6 +14,7 @@ import {
   type QueueState,
   type ReadyItem,
 } from '../queue/queue.ts';
+import { planReleases, uploadedNames } from '../queue/releases.ts';
 import { formatRequirement, tierProgress, type TierProgress } from '../monetization/progress.ts';
 import { fetchChannelMetrics } from '../youtube/analytics.ts';
 import { describePosts } from './post-next.ts';
@@ -26,7 +27,7 @@ export type QueueEntry = {
   state: ItemState;
   // What to fix in the metadata file. The video is skipped until then.
   problem: string | null;
-  // Position in the upload order: 0 goes out on the next run. Null when it won't upload.
+  // Days after the next run: 0 goes out on it, together with its other versions. Null when it won't upload.
   slot: number | null;
 };
 
@@ -43,8 +44,12 @@ export function toEntries(
   ready: ReadyItem[],
   problems: Map<string, string>,
 ): QueueEntry[] {
+  const days = planReleases(
+    ready.map((item) => item.name),
+    uploadedNames(state),
+  );
   return items.map((item) => {
-    const slot = ready.findIndex((r) => r.name === item.name);
+    const slot = days.findIndex((names) => names.includes(item.name));
     return {
       name: item.name,
       hasMetadata: item.metaPath !== null,

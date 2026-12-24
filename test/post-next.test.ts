@@ -257,3 +257,15 @@ test('subtitles are added once the post is live, and a refusal does not hold it 
     mock.restoreAll();
   }
 });
+
+test('both versions of a video are posted in one run', async () => {
+  const config = await setup({ facebook: false });
+  for (const name of ['1-sea', '1-sea-taglish', '2-moon']) {
+    await writeFile(join(config.queueDir, `${name}.mp4`), `video ${name}`);
+    await writeFile(join(config.queueDir, `${name}.json`), JSON.stringify({ title: name }));
+  }
+  fakeFacebook();
+  await postNext(config, quiet, read(REEL));
+  const posts = Object.values(await loadPosts(config.queueDir));
+  assert.deepEqual(posts.map((post) => post.name).sort(), ['1-sea-taglish.mp4', '1-sea.mp4']);
+});

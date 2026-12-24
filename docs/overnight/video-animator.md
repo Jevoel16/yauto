@@ -24,6 +24,15 @@ Work in this order, inside your folder:
 9. `<name>.srt`, written by your build script from the captions and their times. Spell names the way the story does, not the way the voice needs them.
 10. Delete test frames and other leftovers. Keep the scripts, art, voices and music.
 
+**Taglish versions.** When you're given a "taglish of" folder, there is no new story. Copy that folder's scripts, art, sound-effect code and `story.md` into yours, rename what carries the name, and leave that folder unchanged. Then:
+
+- Rewrite the narration the way young Filipinos really tell a story, by "Language" and "Writing for the voices" in the video skill. It's a retelling, not a word-for-word translation. Keep the plot, the facts, the names and which part is made up.
+- Change the captions, signs, labels, title card, thumbnail words, subtitles and end card too. No English sentence is left behind by accident.
+- Set `language = "taglish"` in `[narrator]`. Record every line again, and don't copy the old `voices/`.
+- Time the scenes to the new voice. The length may change by a few seconds.
+- In the `.json`: a Taglish title and description, `language: "fil"`, and tags people would search in Tagalog and English.
+- Put the full Taglish narration in `story.md`, next to the English lines.
+
 On screen:
 
 - Keep captions and the @sprucetrap16 handle about 170 px from the sides and out of the bottom fifth, where the Shorts and Reels buttons and title sit.

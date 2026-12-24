@@ -10,6 +10,7 @@ import {
 } from '../queue/queue.ts';
 import { readSubtitles, subtitlePath } from '../queue/subtitles.ts';
 import { addYouTubeSubtitles } from '../youtube/captions.ts';
+import { addToPlaylist } from '../youtube/playlists.ts';
 import { getProcessing } from '../youtube/status.ts';
 
 type Uploaded = Extract<ItemState, { status: 'uploaded' }>;
@@ -68,6 +69,7 @@ async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Upload
       }
       const thumbnail = await unusedThumbnail(ctx, item, current);
       const subtitles = await finishedSubtitles(ctx, item, current);
+      if (!current.playlistSet) await joinPlaylist(ctx, item, current.videoId);
       // The video goes last: while it's here, the next run tries again if one of these fails.
       if (thumbnail) await deleteFile(thumbnail);
       if (subtitles) await deleteFile(subtitles);
@@ -76,6 +78,24 @@ async function cleanUpItem(ctx: CleanUpContext, item: QueueItem, current: Upload
       await apply(item, { type: 'FILES_DELETED' });
       log(`Deleted the local files for ${item.name}.`);
     }
+  }
+}
+
+// Tried after the upload and once more in the clean-up. A problem never holds the video back.
+export async function joinPlaylist(
+  { apply, getToken, log }: Pick<CleanUpContext, 'apply' | 'getToken' | 'log'>,
+  item: QueueItem,
+  videoId: string,
+): Promise<void> {
+  if (item.metaPath === null) return;
+  try {
+    const { playlist } = await readMetadata(item.metaPath, new Date(0));
+    if (playlist === undefined) return;
+    await addToPlaylist(await getToken(), playlist, videoId);
+    await apply(item, { type: 'PLAYLIST_SET' });
+    log(`Added ${item.name} to the playlist ${playlist}.`);
+  } catch (error) {
+    log(`Warning: ${(error as Error).message} ${item.name} isn't in its playlist yet.`);
   }
 }
 

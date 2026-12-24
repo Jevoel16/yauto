@@ -16,10 +16,13 @@ import {
   sessionOf,
   stateOf,
   type QueueItem,
+  type QueueState,
+  type ReadyItem,
 } from '../queue/queue.ts';
-import { cleanUp } from './clean-up.ts';
+import { cleanUp, joinPlaylist } from './clean-up.ts';
 import { neededByFacebook } from './post-next.ts';
 import { deleteReleased } from './topics.ts';
+import { planReleases, uploadedNames } from '../queue/releases.ts';
 import { readSubtitles } from '../queue/subtitles.ts';
 import { addYouTubeSubtitles } from '../youtube/captions.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
@@ -32,7 +35,16 @@ export type UploadOptions = {
   retryDelays?: number[];
 };
 
-// Uploads the next video in the queue and deletes the files of ones YouTube has finished with.
+type Context = {
+  config: Config;
+  state: QueueState;
+  apply: (item: QueueItem, event: ItemEvent) => Promise<void>;
+  getToken: () => Promise<string>;
+  retryDelays?: number[] | undefined;
+  log: Log;
+};
+
+// Uploads today's video with its other versions, and deletes the files of ones YouTube has finished with.
 export function uploadNext(config: Config, log: Log, options: UploadOptions = {}): Promise<void> {
   return withQueueLock(config.queueDir, () => uploadLocked(config, log, options));
 }
@@ -64,17 +76,33 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
   }
 
   const { ready, problems } = await findReady(items, state);
-  const item = ready[0];
-  if (expected !== undefined && item?.name !== expected) {
+  const [today = []] = planReleases(
+    ready.map((item) => item.name),
+    uploadedNames(state),
+  );
+  if (expected !== undefined && !today.includes(expected)) {
     throw new ConflictError(`${expected} is no longer next in the queue. Reload and try again.`);
   }
-  if (!item && problems.size > 0) throw new AppError([...problems.values()].join('\n'));
+  if (today.length === 0 && problems.size > 0)
+    throw new AppError([...problems.values()].join('\n'));
   for (const [name, problem] of problems) log(`Skipped ${name}. ${problem}`);
-  if (!item) {
+  if (today.length === 0) {
     log('Nothing to upload. Add a video and its .json file to the queue folder.');
     return;
   }
 
+  const context = { config, state, apply, getToken, retryDelays: options.retryDelays, log };
+  // From the dashboard, only the video the user confirmed goes out.
+  for (const name of expected === undefined ? today : [expected]) {
+    await uploadItem(
+      context,
+      ready.find((item) => item.name === name)!,
+    );
+  }
+}
+
+async function uploadItem(context: Context, item: ReadyItem): Promise<void> {
+  const { config, state, apply, getToken, retryDelays, log } = context;
   // Checked before the attempt starts, so a broken sign-in doesn't use one up.
   await getToken();
   const thumbnail = await readThumbnailName(item.metaPath).catch(() => null);
@@ -93,7 +121,7 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
       resume: session && { url: session.url, canResume: session.meta === metaPrint },
       saveSession: (url) =>
         apply(item, { type: 'SESSION_CHANGED', session: url ? { url, meta: metaPrint } : null }),
-      ...(options.retryDelays && { retryDelays: options.retryDelays }),
+      ...(retryDelays && { retryDelays }),
     });
   } catch (error) {
     const type = error instanceof TryLaterError ? 'POSTPONED' : 'UPLOAD_FAILED';
@@ -125,6 +153,8 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
     // The video is already live, and the clean-up tries once more.
     log(`Warning: ${(error as Error).message}`);
   }
+
+  await joinPlaylist(context, item, videoId);
 
   log(`${item.name} stays here until YouTube finishes processing it. A later run deletes it.`);
 }

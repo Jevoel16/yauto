@@ -16,6 +16,8 @@ export type VideoMetadata = {
   facebook: boolean;
   // What is spoken, for the subtitles.
   language: Language;
+  // The title of the YouTube playlist it joins.
+  playlist?: string;
 };
 
 export type MetadataResult = { ok: true; value: VideoMetadata } | { ok: false; errors: string[] };
@@ -34,6 +36,7 @@ const KNOWN_KEYS = [
   'madeForKids',
   'facebook',
   'language',
+  'playlist',
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -126,6 +129,14 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
     errors.push(`language must be one of ${LANGUAGES.join(', ')}.`);
   }
 
+  const playlist = raw.playlist;
+  if (
+    playlist !== undefined &&
+    (typeof playlist !== 'string' || !/^[^<>]{1,150}$/.test(playlist) || !playlist.trim())
+  ) {
+    errors.push('playlist must be 1 to 150 characters, without < or >.');
+  }
+
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -140,6 +151,7 @@ export function parseMetadata(raw: unknown, now: Date = new Date()): MetadataRes
       language: language as Language,
       ...(publishAt !== undefined && { publishAt: new Date(publishAt as string).toISOString() }),
       ...(thumbnail !== undefined && { thumbnail: thumbnail as string }),
+      ...(playlist !== undefined && { playlist: (playlist as string).trim() }),
     },
   };
 }

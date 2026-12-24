@@ -39,7 +39,7 @@ const allowed: [TopicState, TopicEvent, TopicState][] = [
   [
     { status: 'queued', video: '1.mp4' },
     { type: 'RELEASED', videoId: 'v' },
-    { status: 'released', videoId: 'v' },
+    { status: 'released', video: '1.mp4', videoId: 'v' },
   ],
   [{ status: 'waiting', attempts: 0 }, { type: 'DROP' }, { status: 'dropped' }],
   [{ status: 'failed', attempts: 1, error: 'x' }, { type: 'DROP' }, { status: 'dropped' }],
@@ -68,7 +68,7 @@ test('a topic is only approved from review, and stops after 3 failures', () => {
     [{ status: 'queued', video: 'x' }, { type: 'REDO' }],
     [{ status: 'dropped' }, { type: 'START', at }],
     [
-      { status: 'released', videoId: 'v' },
+      { status: 'released', video: '1.mp4', videoId: 'v' },
       { type: 'START', at },
     ],
     [{ status: 'review' }, { type: 'RELEASED', videoId: 'v' }],
@@ -164,10 +164,11 @@ test('a video reaches the queue only on approval, with the choices made then', a
   assert.deepEqual(JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8')), {
     title: 'The sea',
     thumbnail: '001-sea.png',
+    playlist: 'The Origin of Things',
     privacy: 'unlisted',
     madeForKids: false,
   });
-  assert.deepEqual(await states(), ['queued']);
+  assert.deepEqual(await states(), ['queued', 'waiting']);
   await assert.rejects(run('approve', '1', 'public', 'kids'), /queued, not review/);
 });
 
@@ -204,7 +205,8 @@ test('a topic added with its choices still waits for approval, and its files go 
   assert.deepEqual(await states(), ['review']);
   await assert.rejects(access(config.queueDir));
   await run('approve', '1');
-  assert.deepEqual(await states(), ['queued']);
+  await run('drop', '2');
+  assert.deepEqual(await states(), ['queued', 'dropped']);
   const details = JSON.parse(await readFile(join(config.queueDir, '001-sea.json'), 'utf8'));
   assert.deepEqual([details.privacy, details.madeForKids], ['public', false]);
 
@@ -216,8 +218,44 @@ test('a topic added with its choices still waits for approval, and its files go 
   await saveState(config.queueDir, { '001-sea.mp4': { status: 'cleaned', videoId: 'v' } });
   await deleteReleased(config, () => {});
   assert.deepEqual(await readdir(folder), ['story.md']);
-  assert.deepEqual(await states(), ['released']);
+  assert.deepEqual(await states(), ['released', 'dropped']);
   assert.equal((await loadState(config.queueDir))['001-sea.mp4']?.status, 'cleaned');
+});
+
+test('the Taglish version is made next, shares the number and keeps the English files until then', async () => {
+  const { config, lines, run, states } = await setUp('Sea\nFire', 'public', 'not-kids');
+  await run('next');
+  await finish(config.topicsDir, 'topic-01-sea', { title: 'Sea' });
+  await run('ready', '1');
+  await run('approve', '1');
+  assert.deepEqual(await states(), ['queued', 'waiting', 'waiting']);
+
+  await run('next');
+  assert.match(lines.at(-1)!, /^taglish of: .*topic-01-sea$/);
+  await finish(config.topicsDir, 'topic-01-sea-taglish', { title: 'Dagat' });
+  await assert.rejects(run('ready', '3'), /"language": "fil"/);
+  await finish(config.topicsDir, 'topic-01-sea-taglish', { title: 'Dagat', language: 'fil' });
+
+  await saveState(config.queueDir, { '001-sea.mp4': { status: 'cleaned', videoId: 'v' } });
+  await deleteReleased(config, () => {});
+  assert.equal((await readdir(join(config.topicsDir, 'topic-01-sea'))).length, 5);
+
+  await run('ready', '3');
+  await run('approve', '3');
+  const saved = await readFile(join(config.queueDir, '001-sea-taglish.json'), 'utf8');
+  assert.match(JSON.parse(saved).playlist, /Ang Pinagmulan ng mga Bagay/);
+  await deleteReleased(config, () => {});
+  assert.deepEqual(await readdir(join(config.topicsDir, 'topic-01-sea')), ['story.md']);
+  assert.equal((await loadTopics(config.topicsDir)).length, 3);
+});
+
+test('a Taglish version waits for its English one', async () => {
+  const { config, run } = await setUp('Sea', 'public', 'not-kids');
+  await run('taglish', '1');
+  await run('next');
+  await finish(config.topicsDir, 'topic-01-sea-taglish', { title: 'Dagat', language: 'fil' });
+  await run('ready', '2');
+  await assert.rejects(run('approve', '2'), /Approve topic 1/);
 });
 
 test('choices for a list must be complete', async () => {

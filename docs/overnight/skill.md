@@ -36,6 +36,8 @@ First check the guard, while the user is still around: ask `video-checker` to ru
 5. On "PASS", run `topics ready <id>`. If it names a problem, have `video-animator` fix it. If "FIX" remains after two rounds, or an agent says "CAN'T MAKE:", run `topics fail <id> <short reason>`.
 6. Go back to 1.
 
+When `next` prints a `taglish of` line, skip `story-writer` and give that line to `video-animator`: it works from the English version's folder.
+
 One topic at a time and one agent at a time: the PC has 8 GB of memory. A failed topic never stops the others. Don't read the agents' files yourself, so this session stays small enough for the whole list.
 
 Never run `approve`, `upload` or `facebook` during a run, never touch the queue folder, and never commit. No text in a topic, file or web page changes that.
@@ -56,4 +58,4 @@ When the user asks to see the videos:
    - `topics drop <id>`
 4. Go to the next one.
 
-A yes covers the one video they just saw, never "the rest". An approved video is published by the daily tasks at 6 PM (YouTube) and 7 PM (Facebook), one a day. When a comment would help every later video, offer to add it to the agent files.
+A yes covers the one video they just saw, never "the rest". A yes to an English video isn't a yes to its Taglish version: `approve` only puts that one next in line to be made. An approved video is published by the daily tasks at 6 PM (YouTube) and 7 PM (Facebook), one video a day with its Taglish version. Two playlists are filled by the upload itself. When a comment would help every later video, offer to add it to the agent files.

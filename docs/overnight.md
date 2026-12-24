@@ -17,6 +17,12 @@ Without other wishes, a video is vertical, 60 to 80 seconds and in English. In t
 
 The last two choices can be given once for a whole list. Every video still waits for my approval.
 
+## Two languages
+
+Every English video gets a Taglish version. Approving the English one adds it to the list, next in line. It's checked and approved like any other video. Then it goes to the queue under the same number, and both versions go out on the same day. If the Taglish one isn't approved in time, the English one goes out alone and the other joins the next day's upload.
+
+YouTube gets two playlists: "The Origin of Things" and "Ang Pinagmulan ng mga Bagay (The Origin of Things, Tagalog)". Each video is added to the one in its language after its upload.
+
 A changed video is made again on the next run: say "continue the topics". The same words pick up a run that stopped halfway.
 
 Before leaving the PC: plug it in, keep the lid open and the Claude app running, and wait for the first topic to start, in case Claude asks for a permission.
@@ -45,6 +51,7 @@ It's in `video/out/topics.json`, next to the videos, and git ignores both. Every
 npm run dev -- topics
 npm run dev -- topics add topics.txt
 npm run dev -- topics add topics.txt public not-kids
+npm run dev -- topics taglish 2 3
 npm run dev -- topics redo 3 make the ending slower
 npm run dev -- topics drop 4
 npm run dev -- topics approve 1 public not-kids

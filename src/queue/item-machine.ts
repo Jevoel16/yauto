@@ -5,7 +5,13 @@ export type Session = { url: string; meta: string };
 export type ItemState =
   | { status: 'queued'; session?: Session }
   | { status: 'uploading'; attempts: number; session?: Session }
-  | { status: 'uploaded'; videoId: string; thumbnailSet?: true; subtitlesSet?: true }
+  | {
+      status: 'uploaded';
+      videoId: string;
+      thumbnailSet?: true;
+      subtitlesSet?: true;
+      playlistSet?: true;
+    }
   | { status: 'cleaned'; videoId: string }
   | { status: 'failed'; attempts: number; error: string; session?: Session };
 
@@ -18,6 +24,7 @@ export type ItemEvent =
   | { type: 'INTERRUPTED' }
   | { type: 'THUMBNAIL_SET' }
   | { type: 'SUBTITLES_SET' }
+  | { type: 'PLAYLIST_SET' }
   | { type: 'PROCESSING_FAILED'; error: string }
   | { type: 'FILES_DELETED' }
   | { type: 'RESET' };
@@ -84,6 +91,7 @@ export function transition(state: ItemState, event: ItemEvent): ItemState {
     case 'uploaded':
       if (event.type === 'THUMBNAIL_SET') return { ...state, thumbnailSet: true };
       if (event.type === 'SUBTITLES_SET') return { ...state, subtitlesSet: true };
+      if (event.type === 'PLAYLIST_SET') return { ...state, playlistSet: true };
       // Out of attempts on purpose: sending the same file again would most likely fail the same way.
       if (event.type === 'PROCESSING_FAILED') {
         return { status: 'failed', attempts: MAX_ATTEMPTS, error: event.error };

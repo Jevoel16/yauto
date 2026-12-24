@@ -24,7 +24,8 @@ I make short animated stories for my channel. I built this so I can make a week 
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
 - Makes a list of topics into videos overnight, and keeps them out of the queue until I approve each one ([docs/overnight.md](docs/overnight.md)).
-- Uploads the next video in a folder each time it runs, with title, description, tags, thumbnail and an optional publish time.
+- Uploads the next video in a folder each time it runs, together with its version in another language, with title, description, tags, thumbnail and an optional publish time.
+- Adds each upload to a YouTube playlist, and creates the playlist the first time.
 - Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
 - Deletes the local video and the files it was made from on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
@@ -98,7 +99,7 @@ Set the variables in `.env`, using `.env.example` as the template.
 
 In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. For several videos at once, type `/overnight` with one topic per line and review them in the morning ([docs/overnight.md](docs/overnight.md)). Any other video works by hand:
 
-Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them.
+Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them. Files with the same number, such as `001-sea.mp4` and `001-sea-taglish.mp4`, go out on the same day.
 
 ```
 queue/
@@ -132,7 +133,7 @@ npm run dev -- shorts videos\the-empty-block.mp4 1:20 2:05
 
 `dashboard` opens on http://127.0.0.1:5317 (the same port as sign-in, so don't run both at once). Upload next asks before it sends anything.
 
-Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`), `facebook` (default `true`; `false` keeps the video off the Facebook Page), `language` (`en` or `fil`, default `en`, used for the subtitles). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
+Optional fields: `privacy` (`public`, `unlisted`, `private`; default `public`), `categoryId` (default `"1"`, Film & Animation), `madeForKids` (default `false`), `facebook` (default `true`; `false` keeps the video off the Facebook Page), `language` (`en` or `fil`, default `en`, used for the subtitles), `playlist` (the title of a playlist on your channel). A video with any other field in its `.json` is skipped, so a typo can't make a private video public. `publishAt` needs a time zone and only works with `public`, because YouTube makes the video public at that time. To upload every day, see [docs/scheduling.md](docs/scheduling.md).
 
 <details>
 <summary>Scripts</summary>

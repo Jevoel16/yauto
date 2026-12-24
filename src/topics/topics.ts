@@ -15,6 +15,8 @@ export type Topic = {
   topic: string;
   name: string;
   release?: Release;
+  // The topic this is the Taglish version of.
+  taglishOf?: number;
   state: TopicState;
 };
 
@@ -82,6 +84,19 @@ export function newTopics(
     });
   }
   return { added, repeats };
+}
+
+// The Taglish version of a topic, or null when it's on the list already.
+export function taglishOf(parent: Topic, topics: Topic[], release?: Release): Topic | null {
+  if (topics.some((t) => t.taglishOf === parent.id)) return null;
+  return {
+    id: Math.max(...topics.map((t) => t.id)) + 1,
+    topic: `${parent.topic} (Taglish)`,
+    name: `${parent.name}-taglish`,
+    ...(release && { release }),
+    taglishOf: parent.id,
+    state: { status: 'waiting', attempts: 0 },
+  };
 }
 
 // "007-the-sea.mp4" after "006-...". Names from cleaned videos count too, so none is used twice.

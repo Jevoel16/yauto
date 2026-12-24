@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import type { Config } from '../config.ts';
 import { AppError, ConflictError } from '../errors.ts';
 import { withQueueLock } from '../queue/lock.ts';
@@ -17,6 +17,7 @@ import {
   newTopics,
   nextQueueName,
   saveTopics,
+  taglishOf,
   type Release,
   type Topic,
 } from '../topics/topics.ts';
@@ -25,6 +26,11 @@ type Log = (line: string) => void;
 
 // No video should take this long, so one still "making" after it belongs to a run that died.
 const STALE_MS = 3 * 60 * 60 * 1000;
+// Both hold the series name, so a search for it finds either.
+const PLAYLISTS = {
+  en: 'The Origin of Things',
+  fil: 'Ang Pinagmulan ng mga Bagay (The Origin of Things, Tagalog)',
+};
 const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 
 const USAGE = `Usage: topics [action]
@@ -33,6 +39,8 @@ const USAGE = `Usage: topics [action]
   topics add <file> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
                              Add topics from a text file, one per line. The two
                              choices are kept for when a video is approved
+  topics taglish <id> ...    Add the Taglish version of topics. Approving a topic
+                             does this by itself
   topics next                Start the next topic
   topics ready <id>          Mark a finished video as ready to watch
   topics fail <id> <reason>  Mark a topic that couldn't be made
@@ -51,6 +59,9 @@ export async function runTopics(config: Config, args: string[], log: Log): Promi
     case 'add':
       if (!target) break;
       return addTopics(config, target, rest, log);
+    case 'taglish':
+      if (!target) break;
+      return addTaglish(config, [target, ...rest], log);
     case 'next':
       return startNext(config, log);
     case 'ready':
@@ -149,6 +160,18 @@ async function addTopics(config: Config, file: string, choices: string[], log: L
   });
 }
 
+async function addTaglish(config: Config, ids: string[], log: Log): Promise<void> {
+  await change(config, (topics) => {
+    for (const id of ids) {
+      const parent = pick(topics, id);
+      if (parent.taglishOf !== undefined) throw new AppError(`Topic ${id} is Taglish already.`);
+      const added = taglishOf(parent, topics, parent.release);
+      if (added) topics.push(added);
+      log(added ? `Added ${added.id}. ${added.topic}` : `Topic ${id} has a Taglish version.`);
+    }
+  });
+}
+
 export async function startNext(config: Config, log: Log, now = new Date()): Promise<void> {
   await change(config, (topics) => {
     for (const topic of topics) {
@@ -161,14 +184,20 @@ export async function startNext(config: Config, log: Log, now = new Date()): Pro
       topic.state = topicTransition(topic.state, { type: 'INTERRUPTED' });
     }
     // New topics first, so one that keeps failing can't use up the night.
+    // Taglish before those, because its English version may go out soon.
+    const waiting = topics.filter((t) => t.state.status === 'waiting');
     const next =
-      topics.find((t) => t.state.status === 'waiting') ?? topics.find((t) => canStart(t.state));
+      waiting.find((t) => t.taglishOf !== undefined) ??
+      waiting[0] ??
+      topics.find((t) => canStart(t.state));
     if (!next) return log('No topics waiting.');
     next.state = topicTransition(next.state, { type: 'START', at: now.toISOString() });
     log(`id: ${next.id}`);
     log(`topic: ${next.topic}`);
     log(`folder: ${join(config.topicsDir, next.name)}`);
     log(`name: ${next.name}`);
+    const english = topics.find((t) => t.id === next.taglishOf);
+    if (english) log(`taglish of: ${join(config.topicsDir, english.name)}`);
     if ('note' in next.state) log(`change: ${next.state.note}`);
   });
 }
@@ -213,7 +242,7 @@ async function checkFiles(folder: string, name: string): Promise<Record<string, 
   } catch {
     problems.push(`${name}.json is missing or isn't valid JSON.`);
   }
-  for (const key of ['privacy', 'madeForKids', 'publishAt']) {
+  for (const key of ['privacy', 'madeForKids', 'publishAt', 'playlist']) {
     if (key in details) problems.push(`Remove ${key} from ${name}.json. It's set on approval.`);
   }
   if (problems.length > 0) {
@@ -227,7 +256,10 @@ async function markReady(config: Config, id: string | undefined, log: Log): Prom
     const topic = pick(topics, id);
     expect(topic, 'making');
     const folder = join(config.topicsDir, topic.name);
-    await checkFiles(folder, topic.name);
+    const { language } = await checkFiles(folder, topic.name);
+    if (topic.taglishOf !== undefined && language !== 'fil') {
+      throw new AppError(`Set "language": "fil" in ${topic.name}.json.`);
+    }
     // After a redo the old video is still in the folder.
     const { mtimeMs } = await stat(join(folder, `${topic.name}.mp4`));
     if (topic.state.status === 'making' && mtimeMs < Date.parse(topic.state.startedAt)) {
@@ -248,12 +280,33 @@ async function approve(
     const topic = pick(topics, id);
     expect(topic, 'review');
     const release = choices.length === 0 && topic.release ? topic.release : parseRelease(choices);
-    await copyToQueue(config, topic, release);
+    await copyToQueue(config, topic, topics, release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
+    if (topic.taglishOf !== undefined) return;
+    const taglish = taglishOf(topic, topics, release);
+    if (taglish) {
+      topics.push(taglish);
+      log(`Added ${taglish.id}. ${taglish.topic}`);
+    }
   });
 }
 
-async function copyToQueue(config: Config, topic: Topic, release: Release): Promise<void> {
+// Both versions share a number, so they go out on the same day.
+function queueName(topic: Topic, topics: Topic[], used: string[]): string {
+  if (topic.taglishOf === undefined) return nextQueueName(used, topic.name);
+  const english = pick(topics, String(topic.taglishOf));
+  if (english.state.status !== 'queued' && english.state.status !== 'released') {
+    throw new AppError(`Approve topic ${english.id}, the English version, first.`);
+  }
+  return `${parse(english.state.video).name}-taglish`;
+}
+
+async function copyToQueue(
+  config: Config,
+  topic: Topic,
+  topics: Topic[],
+  release: Release,
+): Promise<void> {
   const folder = join(config.topicsDir, topic.name);
   const details = await checkFiles(folder, topic.name);
 
@@ -262,14 +315,15 @@ async function copyToQueue(config: Config, topic: Topic, release: Release): Prom
     ...(await readdir(config.queueDir)),
     ...Object.keys(await loadState(config.queueDir)),
   ];
-  const name = nextQueueName(used, topic.name);
+  const name = queueName(topic, topics, used);
+  const playlist = details.language === 'fil' ? PLAYLISTS.fil : PLAYLISTS.en;
   const to = (ext: string) => join(config.queueDir, `${name}.${ext}`);
   try {
     await copyFile(join(folder, `${topic.name}.png`), to('png'));
     await copyFile(join(folder, `${topic.name}.srt`), to('srt'));
     await writeFile(
       to('json'),
-      JSON.stringify({ ...details, thumbnail: `${name}.png`, ...release }, null, 2),
+      JSON.stringify({ ...details, thumbnail: `${name}.png`, playlist, ...release }, null, 2),
     );
     // The video appears last and all at once, so an upload can't pick up half of it.
     await copyFile(join(folder, `${topic.name}.mp4`), to('mp4.tmp'));
@@ -283,17 +337,21 @@ async function copyToQueue(config: Config, topic: Topic, release: Release): Prom
 
 // Deletes what a video was made from, once the queue has deleted the video itself.
 // The story stays (a few KB), so later stories don't repeat it.
+// An English video keeps its files until its Taglish version, made from them, is finished.
 export async function deleteReleased(config: Config, log: Log): Promise<void> {
   const uploads = await loadState(config.queueDir);
-  const done = (topic: Topic) => {
+  const done = (topic: Topic, topics: Topic[]) => {
+    const taglish = topics.find((t) => t.taglishOf === topic.id);
+    if (taglish && !['queued', 'released', 'dropped'].includes(taglish.state.status)) return;
     const upload = topic.state.status === 'queued' ? uploads[topic.state.video] : undefined;
     return upload?.status === 'cleaned' ? upload : undefined;
   };
-  if (!(await loadTopics(config.topicsDir)).some(done)) return;
+  const saved = await loadTopics(config.topicsDir);
+  if (!saved.some((topic) => done(topic, saved))) return;
 
   await change(config, async (topics) => {
     for (const topic of topics) {
-      const upload = done(topic);
+      const upload = done(topic, topics);
       if (!upload) continue;
       const folder = join(config.topicsDir, topic.name);
       const files = /^topic-\d+-[a-z0-9-]+$/.test(topic.name)

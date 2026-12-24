@@ -22,7 +22,7 @@ Request it with the [YouTube API Services audit form](https://support.google.com
 
 ## Quota
 
-New projects get 10,000 quota units a day. Check the current cost of `videos.insert` on the [quota calculator](https://developers.google.com/youtube/v3/determine_quota_cost); one upload a day fits easily. If you hit the limit, the app says so and the video stays in the queue for the next run.
+New projects get 10,000 quota units a day. Check the current cost of `videos.insert` on the [quota calculator](https://developers.google.com/youtube/v3/determine_quota_cost); a day's two or three uploads fit, with their thumbnails, subtitles and playlists. If you hit the limit, the app says so and the video stays in the queue for the next run.
 
 ## Test-mode sign-ins expire
 
