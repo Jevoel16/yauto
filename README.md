@@ -30,6 +30,7 @@ I make short animated stories for my channel. I built this so I can make a week 
 - Deletes the local video and the files it was made from on a later run, once YouTube has finished processing it.
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
+- Charts daily views, watch hours and subscribers, estimates when each monetization target is reached at the pace of the last 28 days, and names the one to focus on next.
 - A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against both monetization tiers, with buttons to upload the next video and retry a stuck one.
 - Posts the same videos to a Facebook Page, as reels when they are short enough ([docs/facebook.md](docs/facebook.md)).
 - Runs daily from Windows Task Scheduler.
