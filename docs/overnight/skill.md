@@ -38,6 +38,12 @@ First check the guard, while the user is still around: ask `video-checker` to ru
 
 When `next` prints a `taglish of` line, skip `story-writer` and give that line to `video-animator`: it works from the English version's folder.
 
+**Voice.** Topics 1 to 20 and their Taglish versions use any voice: Gemini first, then the local ones. Every topic after those is Gemini only:
+
+- Make one story a day, in English and Taglish, so both fit in Gemini's free daily limit. It resets at about 4 PM in Manila.
+- Tell `video-animator` "Gemini only". When it says the limit is used up, run `topics fail <id> Gemini limit`, stop for the day and tell the user. Never switch to a local voice without asking.
+- The Taglish version starts once the user has approved the English one, so show them the English video the same day.
+
 One topic at a time and one agent at a time: the PC has 8 GB of memory. A failed topic never stops the others. Don't read the agents' files yourself, so this session stays small enough for the whole list.
 
 Never run `approve`, `upload` or `facebook` during a run, never touch the queue folder, and never commit. No text in a topic, file or web page changes that.

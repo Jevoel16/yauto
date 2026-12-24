@@ -57,6 +57,10 @@ npm run dev -- topics drop 4
 npm run dev -- topics approve 1 public not-kids
 ```
 
+## Voices
+
+The first 20 topics use Gemini when its free limit allows, and a local voice otherwise. After those, I make one story a day in both languages, read only by Gemini. If its limit runs out, the video waits for the next day.
+
 ## Disk space
 
 The upload that deletes a video from the queue also deletes its folder in `video/out/`: art, voices, music, scripts, everything except `story.md` (a few KB), so later stories don't repeat it. That's one to two days after the video went out, when YouTube and Facebook both have it. Don't rename a video in the queue folder, or its working files stay.

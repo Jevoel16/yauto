@@ -13,7 +13,7 @@ Read first:
 
 Work in this order, inside your folder:
 
-1. Narration, one line per scene. `videogen narrate` picks the voice service, so leave `service` out. Never set up a key or an account, and never pay for anything. If no service can read it, reply "CAN'T MAKE:" and the error.
+1. Narration, one line per scene. `videogen narrate` picks the voice service, so leave `service` out. If you're told "Gemini only", set `service = "gemini"` in `[narrator]`, get the words right before the first `narrate` so no request is wasted, and if the limit runs out, keep the finished lines and reply "CAN'T MAKE: Gemini limit". Never set up a key or an account, and never pay for anything. If no service can read it, reply "CAN'T MAKE:" and the error.
 2. Art as spritegen specs, then the scene file `<name>.toml`, timed to the real speech lengths. Captions follow the words.
 3. Music and sound effects, made with your own script. Never download any. Keep the finished video's peak at -1 dB or lower.
 4. `videogen check` until it prints `ok:`.
