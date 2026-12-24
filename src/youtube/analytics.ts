@@ -1,3 +1,4 @@
+import { addDays, type DailyStats } from '../monetization/forecast.ts';
 import type { ChannelMetrics } from '../monetization/progress.ts';
 import { request } from '../http.ts';
 import { apiError } from './api.ts';
@@ -8,6 +9,14 @@ const ANALYTICS_URL = 'https://youtubeanalytics.googleapis.com/v2/reports';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ReportRow = [string, number, number];
+// [day, views, subscribersGained, subscribersLost]
+type DayRow = [string, number, number, number];
+// [day, creatorContentType, views, estimatedMinutesWatched]
+type DayTypeRow = [string, string, number, number];
+
+// YouTube's daily numbers arrive 2 to 3 days late.
+const REPORT_DELAY_DAYS = 3;
+const HISTORY_DAYS = 365;
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -19,25 +28,32 @@ async function getJson<T>(url: string, accessToken: string, action: string): Pro
   return (await res.json()) as T;
 }
 
-// Rows of [creatorContentType, views, estimatedMinutesWatched] for the last `days` days.
-async function viewsByContentType(
+async function report<Row>(
   accessToken: string,
   days: number,
   now: Date,
-): Promise<ReportRow[]> {
+  query: { metrics: string; dimensions: string },
+): Promise<Row[]> {
   const params = new URLSearchParams({
     ids: 'channel==MINE',
     startDate: isoDate(new Date(now.getTime() - days * DAY_MS)),
     endDate: isoDate(now),
-    metrics: 'views,estimatedMinutesWatched',
-    dimensions: 'creatorContentType',
+    ...query,
   });
-  const report = await getJson<{ rows?: ReportRow[] }>(
+  const data = await getJson<{ rows?: Row[] }>(
     `${ANALYTICS_URL}?${params}`,
     accessToken,
     'Reading YouTube Analytics',
   );
-  return report.rows ?? [];
+  return data.rows ?? [];
+}
+
+// Rows of [creatorContentType, views, estimatedMinutesWatched] for the last `days` days.
+function viewsByContentType(accessToken: string, days: number, now: Date): Promise<ReportRow[]> {
+  return report(accessToken, days, now, {
+    metrics: 'views,estimatedMinutesWatched',
+    dimensions: 'creatorContentType',
+  });
 }
 
 export function sumReport(rows: ReportRow[]): { shortsViews: number; longFormHours: number } {
@@ -123,4 +139,50 @@ export async function fetchChannelMetrics(
     shortsViews90d: sumReport(quarter).shortsViews,
     uploads90d,
   };
+}
+
+// One entry per day, oldest first. YouTube leaves out days without activity, so those become zeros.
+export function toDaily(totals: DayRow[], byType: DayTypeRow[], today: string): DailyStats[] {
+  const lastDays = [totals, byType]
+    .filter((rows) => rows.length > 0)
+    .map((rows) => rows.map((row) => row[0]).reduce((a, b) => (a > b ? a : b)));
+  // Stop where both reports have numbers, so a late report doesn't look like a drop to zero.
+  const end = [lastDays.sort()[0] ?? '', addDays(today, -REPORT_DELAY_DAYS)].sort()[1]!;
+
+  const days = new Map<string, DailyStats>();
+  for (let i = HISTORY_DAYS - 1; i >= 0; i--) {
+    const date = addDays(end, -i);
+    days.set(date, { date, views: 0, shortsViews: 0, watchHours: 0, subscribers: 0 });
+  }
+  for (const [date, views, gained, lost] of totals) {
+    const day = days.get(date);
+    if (day) Object.assign(day, { views, subscribers: gained - lost });
+  }
+  for (const [date, type, views, minutes] of byType) {
+    const day = days.get(date);
+    if (!day) continue;
+    const { shortsViews, longFormHours } = sumReport([[type, views, minutes]]);
+    day.shortsViews += shortsViews;
+    day.watchHours += longFormHours;
+  }
+  return [...days.values()];
+}
+
+export async function fetchDailyStats(
+  accessToken: string,
+  now = new Date(),
+): Promise<DailyStats[]> {
+  // Enough extra days to still cover the full history when the report runs late.
+  const span = HISTORY_DAYS + REPORT_DELAY_DAYS;
+  const [totals, byType] = await Promise.all([
+    report<DayRow>(accessToken, span, now, {
+      metrics: 'views,subscribersGained,subscribersLost',
+      dimensions: 'day',
+    }),
+    report<DayTypeRow>(accessToken, span, now, {
+      metrics: 'views,estimatedMinutesWatched',
+      dimensions: 'day,creatorContentType',
+    }),
+  ]);
+  return toDaily(totals, byType, isoDate(now));
 }

@@ -92,3 +92,10 @@
 - Options: a field that links two videos, a fixed limit of two uploads a day, or the number at the front of the file name.
 - Choice: the number. It works for videos I add by hand, and a day never mixes two half pairs.
 - Trade-off: a late version makes that day's upload three videos.
+
+## Target dates come from the last 28 days
+
+- Problem: "380 to go" doesn't say whether that's a month or ten years.
+- Options: a fitted growth curve, or the average of the last 28 days carried forward.
+- Choice: the average. Watch hours and Shorts views only count for 365 and 90 days, so the forecast also drops the days that fall out of that window. When the pace can't reach a target, it shows the pace that would.
+- Trade-off: it ignores growth that speeds up, so the dates are late for a channel that is taking off. Nothing is stored: YouTube returns the past year on every load.

@@ -8,7 +8,7 @@ The app takes care of uploading. Growing the channel depends on the videos. Thes
 - Memberships and Super Thanks: 500 subscribers, 3 public uploads in 90 days, plus 3,000 watch hours or 3 million Shorts views.
 - Reaching the numbers only lets you apply. A reviewer then looks at your main theme, your most-watched videos and your newest uploads. The decision usually takes about a month.
 
-`npm run dev -- status` shows where the channel is. YouTube Studio > Earn has the official numbers.
+`npm run dev -- status` shows where the channel is, when it reaches each number at the pace of the last 28 days, and what to focus on next. The dashboard adds daily charts. YouTube Studio > Earn has the official numbers.
 
 ## What gets rejected
 

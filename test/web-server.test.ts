@@ -200,3 +200,33 @@ test('nothing is sent when the confirmed video is no longer next', async () => {
   assert.equal(fetchMock.mock.callCount(), 0);
   assert.equal((await call('/api/upload', {})).status, 400);
 });
+
+test('GET /api/progress returns tiers with an outlook, the focus and 365 days', async () => {
+  const { call } = await start();
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/channels')) {
+      return Response.json({
+        items: [
+          {
+            statistics: { subscriberCount: '120' },
+            contentDetails: { relatedPlaylists: { uploads: 'UU1' } },
+          },
+        ],
+      });
+    }
+    if (url.pathname.endsWith('/playlistItems')) return Response.json({ items: [] });
+    if (url.pathname.endsWith('/reports')) return Response.json({});
+    throw new Error(`Unexpected request to ${url}`);
+  });
+  const res = await call('/api/progress');
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    tiers: { required: { outlook: string }[] }[];
+    focus: { name: string };
+    daily: unknown[];
+  };
+  assert.match(body.tiers[0]?.required[0]?.outlook ?? '', /^Not growing now/);
+  assert.equal(body.focus.name, 'Public uploads (90 days)');
+  assert.equal(body.daily.length, 365);
+});

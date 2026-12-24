@@ -1,14 +1,19 @@
 import { ActionStatus, LoadStatus, actionTransition, loadTransition } from './machines.js';
 import { dayLabel, formatNumber, percent } from './schedule.js';
 import { wireThemePicker } from './theme.js';
+import { METRICS, RANGES, formatAmount, formatDay, plot } from './trends.js';
 
 const MAX_ATTEMPTS = 3;
 const $ = (id) => document.getElementById(id);
 
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const h = (tag, props, ...children) => build(document.createElement(tag), props, children);
+const svg = (tag, props, ...children) =>
+  build(document.createElementNS(SVG_NS, tag), props, children);
+
+function build(el, props = {}, children) {
   for (const [key, value] of Object.entries(props)) {
-    if (key === 'class') el.className = value;
+    if (key === 'class') el.setAttribute('class', value);
     // Set through the CSSOM: the CSP blocks inline style attributes.
     else if (key === 'style')
       for (const [k, v] of Object.entries(value)) el.style.setProperty(k, v);
@@ -246,6 +251,7 @@ function scrubber(r) {
       ),
     ),
     h('span', { class: 'req-figures' }, `${formatNumber(r.current)} / ${formatNumber(r.target)}`),
+    r.met ? null : h('span', { class: 'req-outlook' }, r.outlook),
     h(
       'div',
       { class: 'scrubber', 'aria-hidden': 'true', style: { '--played': `${p}%` } },
@@ -275,9 +281,175 @@ function tierBlock(tier) {
   );
 }
 
+function focusBlock(focus) {
+  return h(
+    'div',
+    { class: 'focus' },
+    h('h3', {}, `Focus on next: ${focus.name}`),
+    h('p', {}, `${focus.outlook}. Holds back: ${focus.tier}.`),
+    h('p', { class: 'muted' }, focus.tip),
+  );
+}
+
+// Daily trends
+
+function chart(metric, days) {
+  const values = days.map((d) => d[metric.key]);
+  const { top, bottom, zero, points } = plot(values);
+  const line = points.map((p) => `${p.x},${p.y}`).join(' ');
+  const total = values.reduce((sum, v) => sum + v, 0);
+  const summary = `${formatAmount(total)} in ${days.length} days`;
+
+  const readout = h('p', { class: 'readout' }, summary);
+  const plotBox = h('div', { class: 'plot' });
+  const slider = h('input', {
+    type: 'range',
+    min: 0,
+    max: days.length - 1,
+    value: days.length - 1,
+    'aria-label': `${metric.name}, day`,
+  });
+
+  function show(i) {
+    const label = `${formatAmount(values[i])} on ${formatDay(days[i].date)}`;
+    readout.textContent = label;
+    slider.value = i;
+    slider.setAttribute('aria-valuetext', label);
+    plotBox.classList.add('is-scrubbing');
+    plotBox.style.setProperty('--x', `${points[i].x}%`);
+    plotBox.style.setProperty('--y', `${points[i].y}%`);
+  }
+  function reset() {
+    readout.textContent = summary;
+    plotBox.classList.remove('is-scrubbing');
+  }
+
+  slider.addEventListener('input', () => show(Number(slider.value)));
+  slider.addEventListener('focus', () => show(Number(slider.value)));
+  slider.addEventListener('blur', reset);
+  slider.addEventListener('pointermove', (event) => {
+    const box = slider.getBoundingClientRect();
+    const at = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+    show(Math.round(at * (days.length - 1)));
+  });
+  slider.addEventListener('pointerleave', () => {
+    if (document.activeElement !== slider) reset();
+  });
+  slider.setAttribute(
+    'aria-valuetext',
+    `${formatAmount(values.at(-1))} on ${formatDay(days.at(-1).date)}`,
+  );
+
+  plotBox.append(
+    svg(
+      'svg',
+      { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      svg('polygon', { class: 'area', points: `0,${zero} ${line} 100,${zero}` }),
+      svg('line', { class: 'base', x1: 0, x2: 100, y1: zero, y2: zero }),
+      svg('polyline', { class: 'line', points: line }),
+    ),
+    h('span', { class: 'hair', 'aria-hidden': 'true' }),
+    h('span', { class: 'dot', 'aria-hidden': 'true' }),
+    slider,
+  );
+
+  return h(
+    'div',
+    { class: 'chart' },
+    h('h3', {}, metric.name),
+    readout,
+    h('p', { class: 'axis' }, formatAmount(top)),
+    plotBox,
+    h(
+      'p',
+      { class: 'axis axis-days' },
+      h('span', {}, formatDay(days[0].date)),
+      h('span', {}, bottom < 0 ? `Bottom: ${formatAmount(bottom)}` : ''),
+      h('span', {}, formatDay(days.at(-1).date)),
+    ),
+  );
+}
+
+function dayTable(days) {
+  return h(
+    'details',
+    { class: 'day-table' },
+    h('summary', {}, 'Show the numbers'),
+    h(
+      'div',
+      { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Numbers per day' },
+      h(
+        'table',
+        {},
+        h(
+          'thead',
+          {},
+          h(
+            'tr',
+            {},
+            h('th', { scope: 'col' }, 'Day'),
+            ...METRICS.map((m) => h('th', { scope: 'col' }, m.name)),
+          ),
+        ),
+        h(
+          'tbody',
+          {},
+          ...days
+            .toReversed()
+            .map((d) =>
+              h(
+                'tr',
+                {},
+                h('th', { scope: 'row' }, formatDay(d.date)),
+                ...METRICS.map((m) => h('td', {}, formatAmount(d[m.key]))),
+              ),
+            ),
+        ),
+      ),
+    ),
+  );
+}
+
+function trendsBlock(daily) {
+  const body = h('div', { class: 'trends-body' });
+  const buttons = RANGES.map((range) =>
+    h('button', { type: 'button', class: 'button', onclick: () => choose(range) }, `${range} days`),
+  );
+  function choose(range) {
+    buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(RANGES[i] === range)));
+    const days = daily.slice(-range);
+    body.replaceChildren(
+      h('div', { class: 'charts' }, ...METRICS.map((m) => chart(m, days))),
+      dayTable(days),
+    );
+  }
+  choose(RANGES[0]);
+  return h(
+    'div',
+    { class: 'trends' },
+    h(
+      'div',
+      { class: 'trends-head' },
+      h(
+        'div',
+        {},
+        h('h2', {}, 'Daily trends'),
+        h('p', { class: 'muted small' }, 'YouTube reports each day 2 to 3 days late.'),
+      ),
+      h('div', { class: 'ranges', role: 'group', 'aria-label': 'Range' }, ...buttons),
+    ),
+    body,
+  );
+}
+
+let shownProgress;
+
 function renderProgress() {
   const box = $('progress');
   const p = state.progress;
+  // Redrawing for a queue change would reset the chosen range and lose keyboard focus.
+  if (p === shownProgress) return;
+  shownProgress = p;
   box.setAttribute('aria-busy', String(p.status === LoadStatus.LOADING));
   switch (p.status) {
     case LoadStatus.LOADING:
@@ -293,7 +465,11 @@ function renderProgress() {
       break;
     case LoadStatus.EMPTY:
     case LoadStatus.READY:
-      box.replaceChildren(h('div', { class: 'tiers' }, ...(p.data?.tiers ?? []).map(tierBlock)));
+      box.replaceChildren(
+        ...(p.data?.focus ? [focusBlock(p.data.focus)] : []),
+        h('div', { class: 'tiers' }, ...(p.data?.tiers ?? []).map(tierBlock)),
+        ...(p.data?.daily.length ? [trendsBlock(p.data.daily)] : []),
+      );
       break;
     case LoadStatus.FAILED:
       box.replaceChildren(errorBox(`Couldn't load channel numbers. ${p.error}`, loadProgress));

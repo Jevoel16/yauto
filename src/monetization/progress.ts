@@ -24,7 +24,13 @@ export type ChannelMetrics = {
   uploads90d: number;
 };
 
-export type Requirement = { name: string; current: number; target: number; met: boolean };
+export type Requirement = {
+  key: 'subscribers' | 'uploads' | 'watchHours' | 'shortsViews';
+  name: string;
+  current: number;
+  target: number;
+  met: boolean;
+};
 
 export type TierProgress = {
   label: string;
@@ -34,25 +40,37 @@ export type TierProgress = {
   eitherOf: [Requirement, Requirement];
 };
 
-function requirement(name: string, current: number, target: number): Requirement {
-  return { name, current, target, met: current >= target };
+function requirement(
+  key: Requirement['key'],
+  name: string,
+  current: number,
+  target: number,
+): Requirement {
+  return { key, name, current, target, met: current >= target };
 }
 
 export function tierProgress(tier: keyof typeof TIERS, metrics: ChannelMetrics): TierProgress {
   const t = TIERS[tier];
-  const required = [requirement('Subscribers', metrics.subscribers, t.subscribers)];
+  const required = [requirement('subscribers', 'Subscribers', metrics.subscribers, t.subscribers)];
   if (t.uploads90d > 0) {
-    required.push(requirement('Public uploads (90 days)', metrics.uploads90d, t.uploads90d));
+    required.push(
+      requirement('uploads', 'Public uploads (90 days)', metrics.uploads90d, t.uploads90d),
+    );
   }
   const eitherOf: [Requirement, Requirement] = [
-    requirement('Public watch hours (365 days)', metrics.watchHours365d, t.watchHours),
-    requirement('Shorts views (90 days)', metrics.shortsViews90d, t.shortsViews),
+    requirement(
+      'watchHours',
+      'Public watch hours (365 days)',
+      metrics.watchHours365d,
+      t.watchHours,
+    ),
+    requirement('shortsViews', 'Shorts views (90 days)', metrics.shortsViews90d, t.shortsViews),
   ];
   const met = required.every((r) => r.met) && eitherOf.some((r) => r.met);
   return { label: t.label, met, required, eitherOf };
 }
 
-export function formatRequirement(r: Requirement): string {
+export function formatRequirement(r: Omit<Requirement, 'key'>): string {
   const percent = Math.min(100, Math.floor((r.current / r.target) * 100));
   const mark = r.met ? 'done' : `${(r.target - r.current).toLocaleString('en-US')} to go`;
   return `${r.name}: ${Math.floor(r.current).toLocaleString('en-US')} / ${r.target.toLocaleString('en-US')} (${percent}%, ${mark})`;

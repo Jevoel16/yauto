@@ -435,6 +435,8 @@ main {
 
 /* The height of one tier card, held before the script and the numbers arrive. */
 #progress {
+  display: grid;
+  gap: var(--s5);
   min-height: 27.5rem;
 }
 
@@ -500,6 +502,12 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+.req-outlook {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .req.is-met .req-left {
   color: var(--ok);
 }
@@ -530,6 +538,199 @@ main {
     background: var(--accent);
     box-shadow: 0 0 0 2px var(--raise);
     translate: -50% -50%;
+  }
+}
+
+.focus {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s4) var(--s5);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--r2) var(--r2) 0;
+  background: var(--accent-soft);
+
+  & h3 {
+    font-size: var(--t-lg);
+  }
+}
+
+/* Daily trends: each chart is a scrubber you can drag through the days */
+
+.trends,
+.trends-body {
+  display: grid;
+  gap: var(--s5);
+}
+
+.trends {
+  margin-top: var(--s5);
+}
+
+.trends-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+
+.ranges {
+  display: flex;
+  gap: var(--s2);
+
+  & [aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--s6) var(--s5);
+}
+
+.chart {
+  min-width: 0;
+}
+
+.readout {
+  margin-top: var(--s1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.axis {
+  margin-top: var(--s2);
+  font-size: var(--t-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.axis-days {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.plot {
+  position: relative;
+  height: 8rem;
+  margin-top: var(--s1);
+  border-top: 1px solid var(--line);
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  & svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  & .line,
+  & .base {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+  }
+
+  & .line {
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  & .base {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+
+  & .area {
+    fill: var(--accent);
+    opacity: 0.1;
+  }
+
+  & .hair,
+  & .dot {
+    position: absolute;
+    left: var(--x);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  & .hair {
+    inset-block: 0;
+    width: 1px;
+    background: var(--muted);
+  }
+
+  & .dot {
+    top: var(--y);
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg);
+    translate: -50% -50%;
+  }
+
+  &.is-scrubbing :is(.hair, .dot) {
+    visibility: visible;
+  }
+
+  /* Invisible, on top of the drawing: it brings the arrow keys, touch and screen reader support. */
+  & input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: pan-y;
+  }
+}
+
+.day-table {
+  font-size: var(--t-sm);
+
+  & summary {
+    width: fit-content;
+    padding-block: var(--s3);
+    cursor: pointer;
+  }
+
+  & .table-scroll {
+    max-height: 20rem;
+    overflow: auto;
+  }
+
+  & table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & th,
+  & td {
+    padding: var(--s2);
+    border-bottom: 1px solid var(--line);
+    text-align: right;
+  }
+
+  & th:first-child {
+    text-align: left;
+  }
+
+  & thead th {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
   }
 }
 

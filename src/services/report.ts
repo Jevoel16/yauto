@@ -15,8 +15,20 @@ import {
   type ReadyItem,
 } from '../queue/queue.ts';
 import { planReleases, uploadedNames } from '../queue/releases.ts';
-import { formatRequirement, tierProgress, type TierProgress } from '../monetization/progress.ts';
-import { fetchChannelMetrics } from '../youtube/analytics.ts';
+import {
+  describeOutlook,
+  forecast,
+  pickFocus,
+  type DailyStats,
+  type Focus,
+} from '../monetization/forecast.ts';
+import {
+  formatRequirement,
+  tierProgress,
+  type Requirement,
+  type TierProgress,
+} from '../monetization/progress.ts';
+import { fetchChannelMetrics, fetchDailyStats } from '../youtube/analytics.ts';
 import { describePosts } from './post-next.ts';
 
 type Log = (line: string) => void;
@@ -133,17 +145,53 @@ async function resetItem(config: Config, name: string, log: Log): Promise<void> 
   log(`${name} is back in the queue.`);
 }
 
-export async function getProgress(config: Config): Promise<TierProgress[]> {
-  const metrics = await fetchChannelMetrics(await getAccessToken(config));
-  return (['fanFunding', 'ads'] as const).map((tier) => tierProgress(tier, metrics));
+export type OutlookRequirement = Requirement & { outlook: string };
+
+export type Progress = {
+  tiers: (Omit<TierProgress, 'required' | 'eitherOf'> & {
+    required: OutlookRequirement[];
+    eitherOf: OutlookRequirement[];
+  })[];
+  focus: Focus | null;
+  daily: DailyStats[];
+};
+
+export async function getProgress(config: Config, now = new Date()): Promise<Progress> {
+  const token = await getAccessToken(config);
+  const [metrics, daily] = await Promise.all([
+    fetchChannelMetrics(token, now),
+    fetchDailyStats(token, now),
+  ]);
+  const today = now.toISOString().slice(0, 10);
+  const tiers = (['fanFunding', 'ads'] as const).map((tier) => tierProgress(tier, metrics));
+  const withOutlook = (r: Requirement) => ({
+    ...r,
+    outlook: describeOutlook(r.key, forecast(r, daily, today)),
+  });
+  return {
+    tiers: tiers.map((t) => ({
+      ...t,
+      required: t.required.map(withOutlook),
+      eitherOf: t.eitherOf.map(withOutlook),
+    })),
+    focus: pickFocus(tiers, daily, today),
+    daily,
+  };
 }
 
 export async function showProgress(config: Config, log: Log): Promise<void> {
-  for (const progress of await getProgress(config)) {
+  const { tiers, focus } = await getProgress(config);
+  const show = (r: OutlookRequirement, indent: string) => {
+    log(`${indent}${formatRequirement(r)}`);
+    if (!r.met) log(`${indent}  ${r.outlook}`);
+  };
+  for (const progress of tiers) {
     log(`\n${progress.label}: ${progress.met ? 'eligible to apply' : 'not yet'}`);
-    for (const r of progress.required) log(`  ${formatRequirement(r)}`);
+    for (const r of progress.required) show(r, '  ');
     log('  Plus one of:');
-    for (const r of progress.eitherOf) log(`    ${formatRequirement(r)}`);
+    for (const r of progress.eitherOf) show(r, '    ');
   }
-  log('\nThese are estimates. YouTube Studio > Earn shows the official numbers.');
+  if (focus) log(`\nFocus on next: ${focus.name}. ${focus.outlook}.\n  ${focus.tip}`);
+  log('\nThese are estimates, based on the last 28 days.');
+  log('YouTube Studio > Earn shows the official numbers.');
 }

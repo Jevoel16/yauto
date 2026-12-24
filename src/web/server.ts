@@ -19,6 +19,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/machines.js': ['machines.js', 'text/javascript; charset=utf-8'],
   '/schedule.js': ['schedule.js', 'text/javascript; charset=utf-8'],
+  '/trends.js': ['trends.js', 'text/javascript; charset=utf-8'],
   '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
   '/theme-init.js': ['theme-init.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
@@ -116,7 +117,7 @@ export function createDashboard(config: Config, log: Log): Server {
       case 'GET /api/queue':
         return sendJson(res, 200, { entries: await getQueue(config) });
       case 'GET /api/progress':
-        return sendJson(res, 200, { tiers: await getProgress(config) });
+        return sendJson(res, 200, await getProgress(config));
       case 'POST /api/upload': {
         const name = await readName(req);
         const lines: string[] = [];
