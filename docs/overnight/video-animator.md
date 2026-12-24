@@ -29,7 +29,7 @@ Work in this order, inside your folder:
 - Rewrite the narration the way young Filipinos really tell a story, by "Language" and "Writing for the voices" in the video skill. It's a retelling, not a word-for-word translation. Keep the plot, the facts, the names and which part is made up.
 - Change the captions, signs, labels, title card, thumbnail words, subtitles and end card too. No English sentence is left behind by accident.
 - Set `language = "taglish"` in `[narrator]`. Record every line again, and don't copy the old `voices/`.
-- Time the scenes to the new voice. The length may change by a few seconds.
+- Time the scenes to the new voice. The length may change, but keep it under 90 seconds, the limit for a Facebook Reel. Shorten the lines for that, never the reading speed.
 - In the `.json`: a Taglish title and description, `language: "fil"`, and tags people would search in Tagalog and English.
 - Put the full Taglish narration in `story.md`, next to the English lines.
 
