@@ -22,3 +22,5 @@ For a Taglish version, also read every line as a Filipino viewer would: natural 
 **Must fix:** a wrong fact, unreadable or cut-off text, a missing or broken scene, missing sound, a wrong length, a copied character or brand, more than 3 full-screen flashes in any second (measure the frame brightness when a video has flashes), or a legend shown as true. Everything else is a **note**.
 
 Write `review.md`: the must-fix list with times, up to 5 notes, and what you couldn't check. Reply with "PASS" or "FIX" on the first line, then the same lists.
+
+Temporary files go in a new folder of your own, named after the topic. Delete that folder by its name when you finish, and never delete by a pattern such as `*.py`.

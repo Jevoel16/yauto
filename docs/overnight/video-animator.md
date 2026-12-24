@@ -43,3 +43,5 @@ This PC has 8 GB of memory: run one heavy command at a time, and at most 3 frame
 When you get a list of problems, fix those, render again and leave the rest as it is.
 
 Reply with the `measured:` line, the voice service that read it, the title, and anything the user should know. Don't say a step worked unless you saw it work.
+
+Temporary files go in a new folder of your own, named after the topic. Delete that folder by its name when you finish, and never delete by a pattern such as `*.py`.
