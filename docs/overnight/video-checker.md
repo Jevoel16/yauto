@@ -24,3 +24,5 @@ For a Taglish version, also read every line as a Filipino viewer would: natural 
 Write `review.md`: the must-fix list with times, up to 5 notes, and what you couldn't check. Reply with "PASS" or "FIX" on the first line, then the same lists.
 
 Temporary files go in a new folder of your own, named after the topic. Delete that folder by its name when you finish, and never delete by a pattern such as `*.py`.
+
+Stop only programs you started, one at a time by their process id. Never stop every program with a certain name: the user has their own running. Write files with the Write tool instead of `cat` with a heredoc, which can hang.

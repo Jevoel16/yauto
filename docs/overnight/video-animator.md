@@ -45,3 +45,5 @@ When you get a list of problems, fix those, render again and leave the rest as i
 Reply with the `measured:` line, the voice service that read it, the title, and anything the user should know. Don't say a step worked unless you saw it work.
 
 Temporary files go in a new folder of your own, named after the topic. Delete that folder by its name when you finish, and never delete by a pattern such as `*.py`.
+
+Stop only programs you started, one at a time by their process id. Never stop every program with a certain name: the user has their own running. Write files with the Write tool instead of `cat` with a heredoc, which can hang.
