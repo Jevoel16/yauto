@@ -15,6 +15,8 @@ export type Topic = {
   topic: string;
   name: string;
   release?: Release;
+  // A landscape video of 8 to 15 minutes, made once a week.
+  long?: true;
   // The topic this is the Taglish version of.
   taglishOf?: number;
   state: TopicState;
@@ -61,6 +63,7 @@ export function newTopics(
   text: string,
   topics: Topic[],
   release?: Release,
+  long = false,
 ): { added: Topic[]; repeats: string[] } {
   const known = new Set(topics.map((t) => slugOf(t.topic)));
   let id = Math.max(0, ...topics.map((t) => t.id));
@@ -80,6 +83,7 @@ export function newTopics(
       topic,
       name: topicName(id, topic),
       ...(release && { release }),
+      ...(long && { long }),
       state: { status: 'waiting', attempts: 0 },
     });
   }
@@ -94,6 +98,7 @@ export function taglishOf(parent: Topic, topics: Topic[], release?: Release): To
     topic: `${parent.topic} (Taglish)`,
     name: `${parent.name}-taglish`,
     ...(release && { release }),
+    ...(parent.long && { long: true }),
     taglishOf: parent.id,
     state: { status: 'waiting', attempts: 0 },
   };
@@ -101,6 +106,15 @@ export function taglishOf(parent: Topic, topics: Topic[], release?: Release): To
 
 // "007-the-sea.mp4" after "006-...". Names from cleaned videos count too, so none is used twice.
 export function nextQueueName(used: string[], name: string): string {
-  const highest = Math.max(0, ...used.map((n) => Number(/^(\d+)-/.exec(n)?.[1] ?? 0)));
-  return `${String(highest + 1).padStart(3, '0')}-${name.replace(/^topic-\d+-/, '')}`;
+  return `${nextNumber(used, /^(\d+)-/, 3)}-${name.replace(/^topic-\d+-/, '')}`;
+}
+
+// "long-02-the-sky" after "long-01-...". Long videos have their own numbers, see planReleases.
+export function nextLongName(used: string[], name: string): string {
+  return `long-${nextNumber(used, /^long-(\d+)-/, 2)}-${name.replace(/^topic-\d+-/, '')}`;
+}
+
+function nextNumber(used: string[], pattern: RegExp, digits: number): string {
+  const highest = Math.max(0, ...used.map((n) => Number(pattern.exec(n)?.[1] ?? 0)));
+  return String(highest + 1).padStart(digits, '0');
 }

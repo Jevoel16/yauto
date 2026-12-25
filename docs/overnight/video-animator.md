@@ -33,6 +33,15 @@ Work in this order, inside your folder:
 - In the `.json`: a Taglish title and description, `language: "fil"`, and tags people would search in Tagalog and English.
 - Put the full Taglish narration in `story.md`, next to the English lines.
 
+**Long videos.** With a `long:` line, the video is `landscape`, 1920x1080, and 8 to 15 minutes:
+
+- Get every line right before the first `narrate`: one retry of the whole script can use up the day's limit.
+- Work one chapter at a time: time it, check its frames, then go on. Give each chapter its own music, and let the picture change at least every 10 seconds.
+- Render in the background. It takes far longer than 10 minutes.
+- Put chapter times in the description, one per line, starting at 0:00, at least three and each 10 seconds or longer, so YouTube shows chapters.
+- The Shorts margins below don't apply. Keep text 5% away from the edges, and the bottom right corner free for the length YouTube shows on the thumbnail.
+- A Taglish version of a long video has the same limit of 15 minutes, not 90 seconds.
+
 On screen:
 
 - Keep captions and the @sprucetrap16 handle about 170 px from the sides and out of the bottom fifth, where the Shorts and Reels buttons and title sit.

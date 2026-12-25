@@ -6,9 +6,16 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
 import { loadState, saveState } from '../src/queue/queue.ts';
 import { InvalidTransitionError } from '../src/queue/item-machine.ts';
-import { deleteReleased, runTopics, startNext } from '../src/services/topics.ts';
+import { deleteReleased, longProblem, runTopics, startNext } from '../src/services/topics.ts';
+import { runFfmpeg } from '../src/shorts/cut.ts';
 import { topicTransition, type TopicEvent, type TopicState } from '../src/topics/topic-machine.ts';
-import { loadTopics, newTopics, nextQueueName, topicName } from '../src/topics/topics.ts';
+import {
+  loadTopics,
+  newTopics,
+  nextLongName,
+  nextQueueName,
+  topicName,
+} from '../src/topics/topics.ts';
 import { wrongCue } from '../src/queue/subtitles.ts';
 import { blockedReason } from '../docs/overnight/guard.ts';
 
@@ -111,6 +118,9 @@ test('names stay safe as folders', () => {
 test('queue names continue after the highest number used', () => {
   assert.equal(nextQueueName(['001-a.mp4', '012-b.json', 'state.json'], 'topic-01-sea'), '013-sea');
   assert.equal(nextQueueName([], 'topic-10-sea'), '001-sea');
+  const mixed = ['021-mayon.mp4', 'long-03-sky.mp4'];
+  assert.equal(nextQueueName(mixed, 'topic-41-sea'), '022-sea');
+  assert.equal(nextLongName(mixed, 'topic-42-deep'), 'long-04-deep');
 });
 
 async function setUp(topics: string, ...choices: string[]) {
@@ -257,6 +267,46 @@ test('a Taglish version waits for its English one', async () => {
   await finish(config.topicsDir, 'topic-01-sea-taglish', { title: 'Dagat', language: 'fil' });
   await run('ready', '2');
   await assert.rejects(run('approve', '2'), /Approve topic 1/);
+});
+
+test('a long video must be landscape and 8 to 15 minutes', () => {
+  const wide = { width: 1920, height: 1080 };
+  assert.equal(longProblem({ ...wide, seconds: 480 }), null);
+  assert.equal(longProblem({ ...wide, seconds: 900 }), null);
+  assert.match(longProblem({ ...wide, seconds: 170 })!, /8 to 15 minutes/);
+  assert.match(longProblem({ ...wide, seconds: 901 })!, /8 to 15 minutes/);
+  assert.match(longProblem({ width: 1080, height: 1920, seconds: 600 })!, /landscape/);
+});
+
+test('long topics have their own turn, their own numbers and no Taglish version by default', async () => {
+  const { config, lines, run, states } = await setUp('Sea', 'public', 'not-kids');
+  await run('next', 'long');
+  assert.equal(lines.at(-1), 'No long topics waiting.');
+  const list = join(config.topicsDir, '..', 'long.txt');
+  await writeFile(list, 'The night sky');
+  await run('add-long', list, 'public', 'not-kids');
+  await run('next');
+  assert.deepEqual(await states(), ['making', 'waiting']);
+  await run('fail', '1', 'stopped');
+  await run('next', 'long');
+  assert.equal(lines.at(-1), 'long: landscape, 8 to 15 minutes');
+
+  const name = 'topic-02-the-night-sky';
+  const video = join(config.topicsDir, name, `${name}.mp4`);
+  const render = async (seconds: number) => {
+    await finish(config.topicsDir, name, { title: 'Sky' });
+    const picture = `color=size=64x36:rate=1:duration=${seconds}`;
+    await runFfmpeg(['-y', '-f', 'lavfi', '-i', picture, video]);
+    const later = new Date(Date.now() + 5000);
+    await utimes(video, later, later);
+  };
+  await render(60);
+  await assert.rejects(run('ready', '2'), /8 to 15 minutes/);
+  await render(480);
+  await run('ready', '2');
+  await run('approve', '2');
+  assert.ok((await readdir(config.queueDir)).includes('long-01-the-night-sky.mp4'));
+  assert.deepEqual(await states(), ['failed', 'queued']);
 });
 
 test('choices for a list must be complete', async () => {

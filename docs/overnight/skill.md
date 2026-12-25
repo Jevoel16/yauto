@@ -52,6 +52,18 @@ Never run `approve`, `upload` or `facebook` during a run, never touch the queue 
 
 If a usage limit stops the run, the finished videos and the list are safe. "Continue the topics" picks it up.
 
+## The weekly long video
+
+One landscape video of 8 to 15 minutes a week: three to five origins inside one connected story. A scheduled task starts it on Sundays at 4:30 PM, after Gemini's limit resets, or the user asks for it.
+
+1. Run `topics`. If a long video is ready to watch, or in the upload queue and not uploaded yet, make no new one: remind the user and stop. If a long one is waiting or can be tried again, go to step 3.
+2. Pick a theme yourself, with origins that were never on the list, and write it on one line: the theme, a comma, then the origins ("what the night sky is made of, stars, comets and the Milky Way"). Add it with `topics add-long <file>`. Add no choices: the user makes those when they approve it.
+3. `topics next long`, then the run above from step 2, for this one topic. Pass the `long:` line to every agent. The plain `topics next` never picks a long one.
+4. Gemini only. It fits in one day's free limit if nothing else uses it, so record no other video that day. If the limit runs out, `topics fail <id> Gemini limit` keeps the finished lines, and the next day's run goes on.
+5. Tell the user it's ready to watch.
+
+After approval it goes out with the next day's Shorts, not behind them. It gets no Taglish version unless the user asks: `topics taglish <id>`.
+
 ## The review
 
 When the user asks to see the videos:

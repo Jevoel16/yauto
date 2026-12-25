@@ -97,17 +97,17 @@ Owner: `src/topics/topic-machine.ts`. Stored in `<TOPICS_DIR>/topics.json`. How 
 | `released` | `video`, `videoId`               | Uploaded, working files deleted (final)        |
 | `dropped`  |                                  | Not wanted (final)                             |
 
-| From                            | Event                                        | To                      |
-| ------------------------------- | -------------------------------------------- | ----------------------- |
-| `waiting`                       | `START`                                      | `making` (attempts + 1) |
-| `failed`                        | `START` (attempts < 3)                       | `making` (attempts + 1) |
-| `making`                        | `READY`                                      | `review`                |
-| `making`                        | `FAILED`                                     | `failed`                |
-| `making`                        | `INTERRUPTED` (still `making` after 3 hours) | `failed`                |
-| `review`                        | `APPROVE`                                    | `queued`                |
-| `queued`                        | `RELEASED` (the queue item is `cleaned`)     | `released`              |
-| `review` or `failed`            | `REDO`                                       | `waiting` (attempts 0)  |
-| `waiting`, `review` or `failed` | `DROP`                                       | `dropped`               |
+| From                            | Event                                                             | To                      |
+| ------------------------------- | ----------------------------------------------------------------- | ----------------------- |
+| `waiting`                       | `START`                                                           | `making` (attempts + 1) |
+| `failed`                        | `START` (attempts < 3)                                            | `making` (attempts + 1) |
+| `making`                        | `READY`                                                           | `review`                |
+| `making`                        | `FAILED`                                                          | `failed`                |
+| `making`                        | `INTERRUPTED` (still `making` after 3 hours, 12 for a long video) | `failed`                |
+| `review`                        | `APPROVE`                                                         | `queued`                |
+| `queued`                        | `RELEASED` (the queue item is `cleaned`)                          | `released`              |
+| `review` or `failed`            | `REDO`                                                            | `waiting` (attempts 0)  |
+| `waiting`, `review` or `failed` | `DROP`                                                            | `dropped`               |
 
 Any other pair throws `InvalidTransitionError`.
 
@@ -116,7 +116,8 @@ What must stay true:
 - `queued` is only reached from `review`, through `topics approve`. Approving sets `privacy` and `madeForKids`, and `READY` refuses a video whose details already hold them.
 - `READY` checks that the video, thumbnail, subtitles, story and details exist, and that the video is newer than `startedAt`.
 - One topic is `making` at a time.
-- Approving an English video adds its Taglish version as a new topic with `taglishOf`. It's made before other waiting topics, and only approved after the English one, because it takes over its queue number.
+- `READY` also refuses a long video that isn't landscape or isn't 8 to 15 minutes.
+- Approving a short English video adds its Taglish version as a new topic with `taglishOf`. It's made before other waiting topics, and only approved after the English one, because it takes over its queue number.
 - An English video's working files stay until its Taglish version is `queued`, `released` or `dropped`.
 - Topics are never removed from the file, so a subject can't be added twice.
 - Working files are only deleted on `queued → released`, after the queue has deleted the video.

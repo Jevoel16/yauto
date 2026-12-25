@@ -27,6 +27,18 @@ A changed video is made again on the next run: say "continue the topics". The sa
 
 Before leaving the PC: plug it in, keep the lid open and the Claude app running, and wait for the first topic to start, in case Claude asks for a permission.
 
+## One long video a week
+
+Shorts watched in the Shorts Feed add no watch hours, so once a week the agents make a landscape video of 8 to 15 minutes: three to five origins inside one connected story. [growth.md](growth.md) has the numbers it's for.
+
+A scheduled task in the Claude app starts it on Sundays at 4:30 PM, just after Gemini's daily limit resets. It uses most of that day's limit. To choose the theme myself, I add it before Sunday. Otherwise the agents pick one that was never on the list:
+
+```powershell
+npm run dev -- topics add-long theme.txt
+```
+
+If last week's long video is still waiting for me, no new one is made. After my approval it's named `long-01-...` and goes out with the next day's Shorts instead of behind the whole queue. It gets no Taglish version unless I ask for one with `topics taglish`.
+
 ## Who does what
 
 | Agent            | Job                                                                       |

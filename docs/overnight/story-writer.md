@@ -20,6 +20,15 @@ The channel tells the origin of things like a Filipino alamat: a small invented 
 
 Lengths, languages and scene counts in the topic win over these. When a video is too short for everything, keep the true reason and the line that says what is made up, and cut the legend down.
 
+**Long videos.** With a `long:` line, write a landscape video of 9 to 12 minutes, about 1,200 to 1,500 spoken words:
+
+- One story with one main character who wants one thing from start to end. Each of the three to five origins is a chapter that changes the character or the problem. If the chapters could be shuffled, it's a list, so write it again.
+- Open on the problem in the first 15 seconds, with no title card first. End every chapter on a question the next one answers.
+- Give each chapter its own place, colours and shape: a chase, a trade, a mistake, a quiet talk. Never the same legend-then-science pattern each time, and none of the plots from the short videos.
+- Say in every chapter what is made up and what is true.
+- 60 to 90 scenes, and at most 140 lines of narration, so Gemini's free limit covers them. Plan about 10 places and 5 characters that come back, so the art can be reused.
+- In `story.md`, add a "Chapters" list with a short name and a start time for each.
+
 Facts:
 
 - Look up every fact in at least two reliable sources and list the links under "Facts used". Leave out what you can't confirm.

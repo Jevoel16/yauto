@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 
 import { join, parse } from 'node:path';
 import type { Config } from '../config.ts';
 import { AppError, ConflictError } from '../errors.ts';
+import { readInfo, type VideoInfo } from '../facebook/format.ts';
 import { withQueueLock } from '../queue/lock.ts';
 import { PRIVACY_VALUES, parseMetadata, type Privacy } from '../queue/metadata.ts';
 import { loadState } from '../queue/queue.ts';
@@ -15,6 +16,7 @@ import {
 import {
   loadTopics,
   newTopics,
+  nextLongName,
   nextQueueName,
   saveTopics,
   taglishOf,
@@ -26,6 +28,9 @@ type Log = (line: string) => void;
 
 // No video should take this long, so one still "making" after it belongs to a run that died.
 const STALE_MS = 3 * 60 * 60 * 1000;
+const LONG_STALE_MS = 12 * 60 * 60 * 1000;
+// Over 3 minutes a video stops being a Short. YouTube refuses more than 15 on an unverified channel.
+const LONG_SECONDS = { min: 8 * 60, max: 15 * 60 };
 // Both hold the series name, so a search for it finds either.
 const PLAYLISTS = {
   en: 'The Origin of Things',
@@ -39,9 +44,11 @@ const USAGE = `Usage: topics [action]
   topics add <file> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
                              Add topics from a text file, one per line. The two
                              choices are kept for when a video is approved
+  topics add-long <file> [<${PRIVACY_VALUES.join('|')}> <kids|not-kids>]
+                             The same, for landscape videos of 8 to 15 minutes
   topics taglish <id> ...    Add the Taglish version of topics. Approving a topic
-                             does this by itself
-  topics next                Start the next topic
+                             does this by itself, except for a long one
+  topics next [long]         Start the next topic, or the next long one
   topics ready <id>          Mark a finished video as ready to watch
   topics fail <id> <reason>  Mark a topic that couldn't be made
   topics redo <id> [note]    Make it again, with what to change
@@ -59,11 +66,15 @@ export async function runTopics(config: Config, args: string[], log: Log): Promi
     case 'add':
       if (!target) break;
       return addTopics(config, target, rest, log);
+    case 'add-long':
+      if (!target) break;
+      return addTopics(config, target, rest, log, true);
     case 'taglish':
       if (!target) break;
       return addTaglish(config, [target, ...rest], log);
     case 'next':
-      return startNext(config, log);
+      if (target !== undefined && target !== 'long') break;
+      return startNext(config, log, new Date(), target === 'long');
     case 'ready':
       return markReady(config, target, log);
     case 'fail':
@@ -129,7 +140,7 @@ async function showTopics(config: Config, log: Log): Promise<void> {
   const topics = await loadTopics(config.topicsDir);
   if (topics.length === 0) return log('No topics yet. Add some with: topics add <file>');
   for (const topic of topics) {
-    log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
+    log(`${topic.id}. ${topic.topic}${topic.long ? ' [long]' : ''}: ${describe(topic)}`);
     if (topic.state.status === 'review') {
       log(`   ${join(config.topicsDir, topic.name, `${topic.name}.mp4`)}`);
     }
@@ -143,7 +154,13 @@ function parseRelease([privacy, audience]: string[]): Release {
   return { privacy: privacy as Privacy, madeForKids: audience === 'kids' };
 }
 
-async function addTopics(config: Config, file: string, choices: string[], log: Log): Promise<void> {
+async function addTopics(
+  config: Config,
+  file: string,
+  choices: string[],
+  log: Log,
+  long = false,
+): Promise<void> {
   const release = choices.length > 0 ? parseRelease(choices) : undefined;
   let text: string;
   try {
@@ -152,7 +169,7 @@ async function addTopics(config: Config, file: string, choices: string[], log: L
     throw new AppError(`Couldn't read ${file}.`);
   }
   await change(config, (topics) => {
-    const { added, repeats } = newTopics(text, topics, release);
+    const { added, repeats } = newTopics(text, topics, release, long);
     topics.push(...added);
     for (const topic of added) log(`Added ${topic.id}. ${topic.topic}`);
     for (const topic of repeats) log(`Skipped, it was on the list before: ${topic}`);
@@ -172,11 +189,17 @@ async function addTaglish(config: Config, ids: string[], log: Log): Promise<void
   });
 }
 
-export async function startNext(config: Config, log: Log, now = new Date()): Promise<void> {
+export async function startNext(
+  config: Config,
+  log: Log,
+  now = new Date(),
+  long = false,
+): Promise<void> {
   await change(config, (topics) => {
     for (const topic of topics) {
       if (topic.state.status !== 'making') continue;
-      if (now.getTime() - Date.parse(topic.state.startedAt) < STALE_MS) {
+      const limit = topic.long ? LONG_STALE_MS : STALE_MS;
+      if (now.getTime() - Date.parse(topic.state.startedAt) < limit) {
         throw new ConflictError(
           `Topic ${topic.id} is still being made. If nothing is running, run: topics fail ${topic.id} stopped`,
         );
@@ -185,17 +208,19 @@ export async function startNext(config: Config, log: Log, now = new Date()): Pro
     }
     // New topics first, so one that keeps failing can't use up the night.
     // Taglish before those, because its English version may go out soon.
-    const waiting = topics.filter((t) => t.state.status === 'waiting');
+    const wanted = topics.filter((t) => (t.long ?? false) === long);
+    const waiting = wanted.filter((t) => t.state.status === 'waiting');
     const next =
       waiting.find((t) => t.taglishOf !== undefined) ??
       waiting[0] ??
-      topics.find((t) => canStart(t.state));
-    if (!next) return log('No topics waiting.');
+      wanted.find((t) => canStart(t.state));
+    if (!next) return log(long ? 'No long topics waiting.' : 'No topics waiting.');
     next.state = topicTransition(next.state, { type: 'START', at: now.toISOString() });
     log(`id: ${next.id}`);
     log(`topic: ${next.topic}`);
     log(`folder: ${join(config.topicsDir, next.name)}`);
     log(`name: ${next.name}`);
+    if (next.long) log('long: landscape, 8 to 15 minutes');
     const english = topics.find((t) => t.id === next.taglishOf);
     if (english) log(`taglish of: ${join(config.topicsDir, english.name)}`);
     if ('note' in next.state) log(`change: ${next.state.note}`);
@@ -213,6 +238,14 @@ async function move(
     topic.state = topicTransition(topic.state, event);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
   });
+}
+
+export function longProblem({ seconds, width, height }: VideoInfo): string | null {
+  if (width <= height) return 'A long video must be landscape.';
+  if (seconds < LONG_SECONDS.min || seconds > LONG_SECONDS.max) {
+    return `A long video must be 8 to 15 minutes. This one is ${(seconds / 60).toFixed(1)}.`;
+  }
+  return null;
 }
 
 const sizeOf = async (path: string) => (await stat(path).catch(() => null))?.size ?? 0;
@@ -261,6 +294,10 @@ async function markReady(config: Config, id: string | undefined, log: Log): Prom
     if (topic.taglishOf !== undefined && language !== 'fil') {
       throw new AppError(`Set "language": "fil" in ${topic.name}.json.`);
     }
+    if (topic.long) {
+      const problem = longProblem(await readInfo(join(folder, `${topic.name}.mp4`)));
+      if (problem) throw new AppError(problem);
+    }
     // After a redo the old video is still in the folder.
     const { mtimeMs } = await stat(join(folder, `${topic.name}.mp4`));
     if (topic.state.status === 'making' && mtimeMs < Date.parse(topic.state.startedAt)) {
@@ -283,7 +320,8 @@ async function approve(
     const release = choices.length === 0 && topic.release ? topic.release : parseRelease(choices);
     await copyToQueue(config, topic, topics, release);
     log(`${topic.id}. ${topic.topic}: ${describe(topic)}`);
-    if (topic.taglishOf !== undefined) return;
+    // A long Taglish version is only made when I ask for it with "topics taglish".
+    if (topic.taglishOf !== undefined || topic.long) return;
     const taglish = taglishOf(topic, topics, release);
     if (taglish) {
       topics.push(taglish);
@@ -292,9 +330,11 @@ async function approve(
   });
 }
 
-// Both versions share a number, so they go out on the same day.
+// Both versions share a number, so short ones go out on the same day and long ones a day apart.
 function queueName(topic: Topic, topics: Topic[], used: string[]): string {
-  if (topic.taglishOf === undefined) return nextQueueName(used, topic.name);
+  if (topic.taglishOf === undefined) {
+    return topic.long ? nextLongName(used, topic.name) : nextQueueName(used, topic.name);
+  }
   const english = pick(topics, String(topic.taglishOf));
   if (english.state.status !== 'queued' && english.state.status !== 'released') {
     throw new AppError(`Approve topic ${english.id}, the English version, first.`);
