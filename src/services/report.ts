@@ -25,6 +25,7 @@ import {
 import {
   formatRequirement,
   tierProgress,
+  tiersOn,
   type Requirement,
   type TierProgress,
 } from '../monetization/progress.ts';
@@ -163,7 +164,8 @@ export async function getProgress(config: Config, now = new Date()): Promise<Pro
     fetchDailyStats(token, now),
   ]);
   const today = now.toISOString().slice(0, 10);
-  const tiers = (['fanFunding', 'ads'] as const).map((tier) => tierProgress(tier, metrics));
+  const { shown, open } = tiersOn(today);
+  const tiers = shown.map((tier) => tierProgress(tier, metrics));
   const withOutlook = (r: Requirement) => ({
     ...r,
     outlook: describeOutlook(r.key, forecast(r, daily, today)),
@@ -174,7 +176,11 @@ export async function getProgress(config: Config, now = new Date()): Promise<Pro
       required: t.required.map(withOutlook),
       eitherOf: t.eitherOf.map(withOutlook),
     })),
-    focus: pickFocus(tiers, daily, today),
+    focus: pickFocus(
+      open.map((tier) => tierProgress(tier, metrics)),
+      daily,
+      today,
+    ),
     daily,
   };
 }

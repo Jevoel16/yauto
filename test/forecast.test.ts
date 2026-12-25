@@ -79,7 +79,7 @@ test('focus: uploads first, then the slowest requirement on the quicker route', 
 test('focus: moves to the next tier, and is null when all are met', () => {
   const metrics = { ...base, subscribers: 600, watchHours365d: 4000 };
   const tiers = (m: typeof base) => [tierProgress('fanFunding', m), tierProgress('ads', m)];
-  assert.equal(pickFocus(tiers(metrics), history({}), TODAY)?.tier, 'Ad revenue');
+  assert.equal(pickFocus(tiers(metrics), history({}), TODAY)?.tier, 'Ad revenue until 31 Jan 2027');
   assert.equal(pickFocus(tiers({ ...metrics, subscribers: 1000 }), history({}), TODAY), null);
 });
 

@@ -453,11 +453,12 @@ function renderProgress() {
   box.setAttribute('aria-busy', String(p.status === LoadStatus.LOADING));
   switch (p.status) {
     case LoadStatus.LOADING:
-      // Two empty cards the size of the real ones, so nothing below jumps when the numbers arrive.
+      // Three empty cards the size of the real ones, so nothing below jumps when the numbers arrive.
       box.replaceChildren(
         h(
           'div',
           { class: 'tiers', 'aria-hidden': 'true' },
+          h('div', { class: 'tier tier-placeholder' }),
           h('div', { class: 'tier tier-placeholder' }),
           h('div', { class: 'tier tier-placeholder' }),
         ),

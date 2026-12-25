@@ -4,11 +4,16 @@ The app takes care of uploading. Growing the channel depends on the videos. Thes
 
 ## What YouTube checks
 
-- Ad revenue: 1,000 subscribers plus 4,000 public watch hours in 12 months, or 10 million Shorts views in 90 days.
-- Memberships and Super Thanks: 500 subscribers, 3 public uploads in 90 days, plus 3,000 watch hours or 3 million Shorts views.
+- Ad revenue until 31 January 2027: 1,000 subscribers plus 4,000 public watch hours in 12 months, or 10 million Shorts views in 90 days.
+- Ad revenue from 1 February 2027: 1,000 subscribers plus 8,000 public watch hours in 12 months, or 20 million Shorts views in 90 days. This is for new applicants. Channels already in the program stay in.
+- Ads on Shorts from 1 February 2027: a channel in the program also needs 10 million Shorts views in the last 90 days to earn from them each month.
+- Memberships and Super Thanks: 500 subscribers, 3 public uploads in 90 days, plus 3,000 watch hours or 3 million Shorts views. This doesn't change in 2027.
+- Watch hours count public long-form videos only. Shorts watched in the Shorts Feed don't add any.
 - Reaching the numbers only lets you apply. A reviewer then looks at your main theme, your most-watched videos and your newest uploads. The decision usually takes about a month.
 
-`npm run dev -- status` shows where the channel is, when it reaches each number at the pace of the last 28 days, and what to focus on next. The dashboard adds daily charts. YouTube Studio > Earn has the official numbers.
+`npm run dev -- status` shows where the channel is, when it reaches each number at the pace of the last 28 days, and what to focus on next. Until February it shows both sets of ad revenue targets, then only the new one. The dashboard adds daily charts. YouTube Studio > Earn has the official numbers.
+
+Sources: [who can join](https://support.google.com/youtube/answer/72851), [the 2027 changes](https://support.google.com/youtube/answer/12843009).
 
 ## What gets rejected
 
