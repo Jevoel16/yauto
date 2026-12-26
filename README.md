@@ -24,6 +24,7 @@ I make short animated stories for my channel. I built this so I can make a week 
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
 - Makes a list of topics into videos overnight, and keeps them out of the queue until I approve each one ([docs/overnight.md](docs/overnight.md)).
+- Makes one landscape video of 8 to 15 minutes a week, with several origins as chapters. It waits for my approval too.
 - Uploads the next video in a folder each time it runs, together with its version in another language, with title, description, tags, thumbnail and an optional publish time.
 - Adds each upload to a YouTube playlist, and creates the playlist the first time.
 - Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
@@ -31,7 +32,7 @@ I make short animated stories for my channel. I built this so I can make a week 
 - Continues a failed or interrupted upload where it stopped. After 3 failed runs it waits for you.
 - Cuts a vertical 1080x1920 Short from any of your videos in one command.
 - Charts daily views, watch hours and subscribers, estimates when each monetization target is reached at the pace of the last 28 days, and names the one to focus on next.
-- A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against both monetization tiers, with buttons to upload the next video and retry a stuck one.
+- A local dashboard shows the upload schedule, subscribers, watch hours and Shorts views against each monetization target, including the higher ad revenue one that starts on February 1, 2027, with buttons to upload the next video and retry a stuck one.
 - Posts the same videos to a Facebook Page, as reels when they are short enough ([docs/facebook.md](docs/facebook.md)).
 - Runs daily from Windows Task Scheduler.
 
@@ -98,9 +99,9 @@ Set the variables in `.env`, using `.env.example` as the template.
 
 ## Usage
 
-In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. For several videos at once, type `/overnight` with one topic per line and review them in the morning ([docs/overnight.md](docs/overnight.md)). Any other video works by hand:
+In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. For several videos at once, type `/overnight` with one topic per line and review them in the morning ([docs/overnight.md](docs/overnight.md)). To pick the theme of the next long video, save it in a text file and run `npm run dev -- topics add-long theme.txt`. Any other video works by hand:
 
-Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them. Files with the same number, such as `001-sea.mp4` and `001-sea-taglish.mp4`, go out on the same day.
+Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them. Files with the same number, such as `001-sea.mp4` and `001-sea-taglish.mp4`, go out on the same day. An approved long video is named `long-01-...` and goes out next to the next day's videos.
 
 ```
 queue/
