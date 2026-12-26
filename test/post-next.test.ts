@@ -7,7 +7,7 @@ import type { Config } from '../src/config.ts';
 import { loginPath } from '../src/facebook/auth.ts';
 import { loadPosts } from '../src/queue/posts.ts';
 import { fingerprint, saveState } from '../src/queue/queue.ts';
-import { neededByFacebook, postNext, retryPost } from '../src/services/post-next.ts';
+import { neededByFacebook, postNext, removePost, retryPost } from '../src/services/post-next.ts';
 import { uploadNext } from '../src/services/upload-next.ts';
 
 afterEach(() => mock.restoreAll());
@@ -268,4 +268,43 @@ test('two English videos are posted in one run, before any Taglish one', async (
   await postNext(config, quiet, read(REEL));
   const posts = Object.values(await loadPosts(config.queueDir));
   assert.deepEqual(posts.map((post) => post.name).sort(), ['1-sea.mp4', '2-moon.mp4']);
+});
+
+test('removing a posted video deletes that one video, and it is never posted again', async () => {
+  const config = await setup();
+  fakeFacebook();
+  await postNext(config, quiet, read(REEL));
+  mock.restoreAll();
+  const calls: { url: string; method: string | undefined }[] = [];
+  mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    calls.push({ url: String(url), method: init?.method });
+    return Response.json({ success: true });
+  });
+  await removePost(config, 'a.mp4', quiet);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!.url, /\/v1$/);
+  assert.equal(calls[0]!.method, 'DELETE');
+  await postNext(config, quiet, read(REEL));
+  assert.equal(calls.length, 1);
+  assert.equal(Object.values(await loadPosts(config.queueDir))[0]!.status, 'removed');
+});
+
+test('a video Facebook refuses to delete keeps its state', async () => {
+  const config = await setup();
+  fakeFacebook();
+  await postNext(config, quiet, read(REEL));
+  mock.restoreAll();
+  mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { code: 200, message: 'no' } }, { status: 403 }),
+  );
+  await assert.rejects(removePost(config, 'a.mp4', quiet), /facebook-auth/);
+  assert.equal(Object.values(await loadPosts(config.queueDir))[0]!.status, 'processing');
+});
+
+test('removing a waiting video asks Facebook nothing and keeps it off the Page', async () => {
+  const config = await setup();
+  const calls = fakeFacebook();
+  await removePost(config, 'a.mp4', quiet);
+  await postNext(config, quiet, read(REEL));
+  assert.equal(calls.length, 0);
 });

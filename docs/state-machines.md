@@ -60,20 +60,22 @@ Owner: `src/queue/post-machine.ts`. Stored in `<QUEUE_DIR>/facebook-state.json`,
 | `processing` | `videoId`              | Accepted, not confirmed as live yet              |
 | `posted`     | `videoId`              | Live on the Page (final)                         |
 | `failed`     | `attempts`, `error`    | Refused or interrupted before it was published   |
+| `removed`    |                        | Deleted from the Page, or kept off it            |
 
-| From                      | Event                                  | To                       |
-| ------------------------- | -------------------------------------- | ------------------------ |
-| `waiting`                 | `START`                                | `sending` (attempts 1)   |
-| `failed`                  | `START` (attempts < 3)                 | `sending` (attempts + 1) |
-| `failed` or `unsure`      | `RESET` (`facebook-retry`)             | `waiting`                |
-| `sending`                 | `PUBLISH`                              | `publishing`             |
-| `sending` or `publishing` | `FAILED`                               | `failed`                 |
-| `sending` or `publishing` | `POSTPONED` (signed out or limited)    | `failed` (attempts - 1)  |
-| `publishing`              | `ACCEPTED`                             | `processing`             |
-| `publishing`              | `NO_ANSWER` (lost reply, interruption) | `unsure`                 |
-| `unsure` with a `videoId` | `CONFIRMED`                            | `posted`                 |
-| `processing`              | `CONFIRMED`                            | `posted`                 |
-| `processing`              | `PROCESSING_FAILED`                    | `failed` (attempts 3)    |
+| From                                                                      | Event                                  | To                       |
+| ------------------------------------------------------------------------- | -------------------------------------- | ------------------------ |
+| `waiting`                                                                 | `START`                                | `sending` (attempts 1)   |
+| `failed`                                                                  | `START` (attempts < 3)                 | `sending` (attempts + 1) |
+| `failed`, `unsure` or `removed`                                           | `RESET` (`facebook-retry`)             | `waiting`                |
+| `sending`                                                                 | `PUBLISH`                              | `publishing`             |
+| `sending` or `publishing`                                                 | `FAILED`                               | `failed`                 |
+| `sending` or `publishing`                                                 | `POSTPONED` (signed out or limited)    | `failed` (attempts - 1)  |
+| `publishing`                                                              | `ACCEPTED`                             | `processing`             |
+| `publishing`                                                              | `NO_ANSWER` (lost reply, interruption) | `unsure`                 |
+| `unsure` with a `videoId`                                                 | `CONFIRMED`                            | `posted`                 |
+| `processing`                                                              | `CONFIRMED`                            | `posted`                 |
+| `processing`                                                              | `PROCESSING_FAILED`                    | `failed` (attempts 3)    |
+| `waiting`, `failed`, `processing`, `posted`, or `unsure` with a `videoId` | `REMOVE` (`facebook-remove`)           | `removed`                |
 
 Any other pair throws `InvalidPostTransitionError`.
 
@@ -81,7 +83,7 @@ What must stay true:
 
 - `publishing` is saved before Facebook is asked to publish, so a crash can't lead to a second post.
 - Only `facebook-retry` sends an `unsure` video again.
-- While Facebook is connected, `uploaded → cleaned` on the queue item also needs `posted` here, unless the video isn't meant for Facebook.
+- While Facebook is connected, `uploaded → cleaned` on the queue item also needs `posted` or `removed` here, unless the video isn't meant for Facebook.
 
 ## Overnight topic
 

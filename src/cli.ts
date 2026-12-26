@@ -2,7 +2,7 @@ import { loadConfig } from './config.ts';
 import { AppError } from './errors.ts';
 import { runAuthFlow } from './auth/oauth.ts';
 import { connectFacebook } from './facebook/auth.ts';
-import { postNext, retryPost } from './services/post-next.ts';
+import { postNext, removePost, retryPost } from './services/post-next.ts';
 import { uploadNext } from './services/upload-next.ts';
 import { retryItem, showProgress, showQueue } from './services/report.ts';
 import { cutShort } from './services/cut-short.ts';
@@ -23,6 +23,7 @@ Commands:
   facebook-auth              Connect your Facebook Page (once)
   facebook                   Post the next video to your Facebook Page
   facebook-retry <video>     Let a video that failed on Facebook be sent again
+  facebook-remove <video>    Delete a video from your Facebook Page, or keep it from going there
   subtitles [video]          Write subtitles from the speech in queued videos
   status                     Show progress toward monetization
   shorts <video> <start> <end>
@@ -56,6 +57,9 @@ async function main(args: string[]): Promise<void> {
     case 'facebook-retry':
       if (!rest[0]) throw new AppError('Usage: facebook-retry <video file name>');
       return retryPost(config, rest[0], log);
+    case 'facebook-remove':
+      if (!rest[0]) throw new AppError('Usage: facebook-remove <video file name>');
+      return removePost(config, rest[0], log);
     case 'subtitles':
       return makeSubtitles(config, rest[0], log);
     case 'dashboard':

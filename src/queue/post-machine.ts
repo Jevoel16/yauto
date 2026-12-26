@@ -8,7 +8,9 @@ export type PostState =
   | { status: 'unsure'; videoId?: string }
   | { status: 'processing'; videoId: string }
   | { status: 'posted'; videoId: string }
-  | { status: 'failed'; attempts: number; error: string };
+  | { status: 'failed'; attempts: number; error: string }
+  // Taken off the Page, or never meant to go there.
+  | { status: 'removed' };
 
 export type PostEvent =
   | { type: 'START' }
@@ -19,6 +21,7 @@ export type PostEvent =
   | { type: 'POSTPONED'; error: string }
   | { type: 'CONFIRMED' }
   | { type: 'PROCESSING_FAILED'; error: string }
+  | { type: 'REMOVE' }
   | { type: 'RESET' };
 
 export const MAX_POST_ATTEMPTS = 3;
@@ -30,6 +33,7 @@ export class InvalidPostTransitionError extends Error {
 const withId = (videoId: string | undefined) => videoId !== undefined && { videoId };
 
 export function postTransition(state: PostState, event: PostEvent): PostState {
+  if (event.type === 'REMOVE' && canRemove(state)) return { status: 'removed' };
   switch (state.status) {
     case 'waiting':
       if (event.type === 'START') return { status: 'sending', attempts: 1 };
@@ -73,6 +77,9 @@ export function postTransition(state: PostState, event: PostEvent): PostState {
       break;
     case 'posted':
       break;
+    case 'removed':
+      if (event.type === 'RESET') return { status: 'waiting' };
+      break;
   }
   throw new InvalidPostTransitionError(`Can't apply ${event.type} to a ${state.status} post.`);
 }
@@ -88,6 +95,24 @@ export function canPost(state: PostState): boolean {
     case 'unsure':
     case 'processing':
     case 'posted':
+    case 'removed':
+      return false;
+  }
+}
+
+// Not while it's being sent, and not when it may be live under an id we never got.
+export function canRemove(state: PostState): boolean {
+  switch (state.status) {
+    case 'waiting':
+    case 'failed':
+    case 'processing':
+    case 'posted':
+      return true;
+    case 'unsure':
+      return state.videoId !== undefined;
+    case 'sending':
+    case 'publishing':
+    case 'removed':
       return false;
   }
 }

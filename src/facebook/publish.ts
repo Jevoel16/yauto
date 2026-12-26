@@ -132,6 +132,17 @@ export async function addFacebookSubtitles(
   if (answer.success === false) throw new AppError('Facebook refused the subtitles.');
 }
 
+// Permanent: Facebook has no way to bring a deleted video back.
+export async function deletePost(login: FacebookLogin, videoId: string): Promise<void> {
+  const answer = await graph<{ success?: boolean }>(
+    'Deleting the post',
+    `${GRAPH_URL}/${encodeURIComponent(videoId)}`,
+    login.pageToken,
+    { method: 'DELETE' },
+  );
+  if (answer.success !== true) throw new AppError('Facebook refused to delete the post.');
+}
+
 type Phase = { status?: string; publish_status?: string; error?: { message?: string } };
 type VideoStatus = { video_status?: string; processing_phase?: Phase; publishing_phase?: Phase };
 

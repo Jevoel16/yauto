@@ -50,6 +50,12 @@ const allowed: [PostState, PostEvent, PostState][] = [
   ],
   [{ status: 'unsure', videoId: 'v' }, { type: 'CONFIRMED' }, { status: 'posted', videoId: 'v' }],
   [{ status: 'unsure' }, { type: 'RESET' }, { status: 'waiting' }],
+  [{ status: 'waiting' }, { type: 'REMOVE' }, { status: 'removed' }],
+  [{ status: 'failed', attempts: 1, error }, { type: 'REMOVE' }, { status: 'removed' }],
+  [{ status: 'processing', videoId: 'v' }, { type: 'REMOVE' }, { status: 'removed' }],
+  [{ status: 'posted', videoId: 'v' }, { type: 'REMOVE' }, { status: 'removed' }],
+  [{ status: 'unsure', videoId: 'v' }, { type: 'REMOVE' }, { status: 'removed' }],
+  [{ status: 'removed' }, { type: 'RESET' }, { status: 'waiting' }],
   [
     { status: 'processing', videoId: 'v' },
     { type: 'CONFIRMED' },
@@ -78,4 +84,16 @@ test('a post that may be live is never sent again on its own', () => {
     assert.throws(() => postTransition(state, { type: 'START' }), InvalidPostTransitionError);
   }
   assert.throws(() => postTransition({ status: 'unsure' }, { type: 'CONFIRMED' }));
+});
+
+test('a post that is on its way, or live under an unknown id, cannot be removed', () => {
+  const states: PostState[] = [
+    { status: 'sending', attempts: 1 },
+    { status: 'publishing', attempts: 1, videoId: 'v' },
+    { status: 'unsure' },
+    { status: 'removed' },
+  ];
+  for (const state of states) {
+    assert.throws(() => postTransition(state, { type: 'REMOVE' }), InvalidPostTransitionError);
+  }
 });

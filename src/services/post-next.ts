@@ -5,6 +5,7 @@ import { postKind, readInfo, type VideoInfo } from '../facebook/format.ts';
 import {
   addFacebookSubtitles,
   checkPost,
+  deletePost,
   publishReel,
   publishVideo,
   sendReel,
@@ -14,6 +15,7 @@ import { withQueueLock } from '../queue/lock.ts';
 import {
   MAX_POST_ATTEMPTS,
   canPost,
+  canRemove,
   postTransition,
   type PostEvent,
   type PostState,
@@ -183,12 +185,34 @@ export function retryPost(config: Config, name: string, log: Log): Promise<void>
     } else if (state.status === 'publishing') {
       state = postTransition(state, { type: 'NO_ANSWER' });
     }
-    if (state.status !== 'failed' && state.status !== 'unsure') {
+    if (!['failed', 'unsure', 'removed'].includes(state.status)) {
       throw new AppError(`${name} is ${state.status} on Facebook, so there is nothing to retry.`);
     }
     posts[item.file] = { ...postTransition(state, { type: 'RESET' }), name };
     await savePosts(config.queueDir, posts);
     log(`${name} is waiting for Facebook again.`);
+  });
+}
+
+// Deletes a video from the Page, or keeps one that wasn't posted yet from going there.
+export function removePost(config: Config, name: string, log: Log): Promise<void> {
+  return withQueueLock(config.queueDir, async () => {
+    const item = (await listItems(config.queueDir)).find((i) => i.name === name);
+    if (!item) throw new AppError(`There is no ${name} in the queue folder.`);
+    const posts = await loadPosts(config.queueDir);
+    const state = postOf(posts, item);
+    if (!canRemove(state)) {
+      throw new AppError(`Can't remove ${name}: ${describePost(state, name)}`);
+    }
+    const videoId = 'videoId' in state ? state.videoId : undefined;
+    if (videoId !== undefined) {
+      const login = await loadLogin(config);
+      if (!login) throw new AppError(NOT_CONNECTED);
+      await deletePost(login, videoId);
+    }
+    posts[item.file] = { ...postTransition(state, { type: 'REMOVE' }), name };
+    await savePosts(config.queueDir, posts);
+    log(videoId ? `Deleted ${name} from Facebook.` : `${name} won't be posted to Facebook.`);
   });
 }
 
@@ -206,6 +230,8 @@ export function describePost(state: PostState, name: string): string {
       return 'sent, Facebook is processing it';
     case 'posted':
       return 'live';
+    case 'removed':
+      return 'removed, stays off Facebook';
     case 'failed':
       return state.attempts < MAX_POST_ATTEMPTS
         ? `failed, retries next run: ${state.error}`
@@ -236,7 +262,7 @@ export async function neededByFacebook(config: Config, item: QueueItem): Promise
   if (item.metaPath === null || !(await loadLogin(config))) return null;
   const posts = await loadPosts(config.queueDir);
   const state = postOf(posts, item);
-  if (state.status === 'posted') return null;
+  if (state.status === 'posted' || state.status === 'removed') return null;
   if (canPost(state) && (await planPost(item, posts)).status === 'never') return null;
   return describePost(state, item.name);
 }
