@@ -30,7 +30,7 @@ type ReadInfo = (path: string) => Promise<VideoInfo>;
 const NOT_CONNECTED = 'Facebook isn’t connected yet. Run: npm run dev -- facebook-auth';
 const messageOf = (error: unknown) => (error as Error).message;
 
-// Posts today's video and its other versions to the Facebook Page, and checks on the ones sent before.
+// Posts today's videos to the Facebook Page, and checks on the ones sent before.
 export function postNext(config: Config, log: Log, read: ReadInfo = readInfo): Promise<void> {
   return withQueueLock(config.queueDir, () => postLocked(config, log, read));
 }
@@ -167,11 +167,7 @@ async function findToday(items: QueueItem[], posts: Posts, log: Log): Promise<Re
       log(`Skipped ${item.name}. ${error.message}`);
     }
   }
-  const sent = Object.values(posts).filter((post) => !canPost(post));
-  const [today = []] = planReleases(
-    ready.map((item) => item.name),
-    sent.map((post) => post.name),
-  );
+  const [today = []] = planReleases(ready.map((item) => item.name));
   return today.map((name) => ready.find((item) => item.name === name)!);
 }
 

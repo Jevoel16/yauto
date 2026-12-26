@@ -196,7 +196,7 @@ function renderSchedule() {
     case LoadStatus.READY: {
       const { entries } = q.data;
       const scheduled = entries.filter((e) => e.slot !== null).length;
-      summary = `${scheduled} scheduled, one a day`;
+      summary = `${scheduled} scheduled, two a day`;
       box.replaceChildren(
         h('ol', { class: 'schedule' }, ...entries.map((e) => scheduleRow(e, busy))),
       );

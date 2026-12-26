@@ -42,7 +42,7 @@ What must stay true:
 - Local files are only deleted on `uploaded → cleaned`, which needs YouTube to report the video as processed. A thumbnail is kept if it never reached YouTube or another queued video uses it. The video is deleted last, so a clean-up that stops halfway is finished by the next run.
 - A video YouTube doesn't list stays `uploaded` and keeps its files and id. It may be private on another channel than the one signed in.
 - A playlist failure only logs a warning. The clean-up tries once more.
-- Videos with the same number in front go out in one run (`src/queue/releases.ts`). One whose other version is already out joins the next run.
+- Two videos go out in one run, every English one before the first `-taglish` one (`src/queue/releases.ts`). A long one goes out next to them.
 - A subtitle failure works the same way as a thumbnail one below. The clean-up tries the subtitles once more, and keeps the `.srt` if YouTube still refuses it.
 - A thumbnail failure happens after `UPLOAD_OK` and only logs a warning, so it can't cause a second upload.
 - The session is saved before any video bytes are sent. After a crash or a lost reply, the next try asks YouTube what it already has, then continues or takes the finished video's id. A duplicate is only possible if YouTube has dropped the session by then.

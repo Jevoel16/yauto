@@ -88,10 +88,17 @@
 
 ## Two versions share a queue number
 
-- Problem: the English and Taglish versions of a video should go out on the same day, but one can be ready later.
-- Options: a field that links two videos, a fixed limit of two uploads a day, or the number at the front of the file name.
-- Choice: the number. It works for videos I add by hand, and a day never mixes two half pairs.
-- Trade-off: a late version makes that day's upload three videos.
+- Problem: it should be clear which English and Taglish videos belong together.
+- Options: a field that links two videos, or the number at the front of the file name.
+- Choice: the number. It works for videos I add by hand.
+- Trade-off: a video added by hand needs the right name, because nothing checks it.
+
+## English goes out before Taglish
+
+- Problem: with both versions on the same day, only one new story came out a day.
+- Options: both versions of one story a day, or two videos a day with every English one first.
+- Choice: two a day, English first. The Taglish ones follow when no English video is left, and one fills the day when a single English video remains.
+- Trade-off: a Taglish version can come out days or weeks after its English one, and new English videos go ahead of it. The order goes by the `-taglish` at the end of the file name.
 
 ## Target dates come from the last 28 days
 

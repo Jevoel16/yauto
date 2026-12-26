@@ -1,6 +1,6 @@
 const DAY_MS = 86_400_000;
 
-// One video goes out per daily run, together with its other versions, so slot n is n days after the next run (assumed today).
+// Slot 0 goes out on the next daily run, so slot n is n days after the next run (assumed today).
 export function dayLabel(slot, today = new Date()) {
   if (slot === 0) return 'Today';
   if (slot === 1) return 'Tomorrow';

@@ -22,7 +22,7 @@ import {
 import { cleanUp, joinPlaylist } from './clean-up.ts';
 import { neededByFacebook } from './post-next.ts';
 import { deleteReleased } from './topics.ts';
-import { planReleases, uploadedNames } from '../queue/releases.ts';
+import { planReleases } from '../queue/releases.ts';
 import { readSubtitles } from '../queue/subtitles.ts';
 import { addYouTubeSubtitles } from '../youtube/captions.ts';
 import { setThumbnail, uploadVideo } from '../youtube/upload.ts';
@@ -44,7 +44,7 @@ type Context = {
   log: Log;
 };
 
-// Uploads today's video with its other versions, and deletes the files of ones YouTube has finished with.
+// Uploads today's videos, and deletes the files of ones YouTube has finished with.
 export function uploadNext(config: Config, log: Log, options: UploadOptions = {}): Promise<void> {
   return withQueueLock(config.queueDir, () => uploadLocked(config, log, options));
 }
@@ -76,10 +76,7 @@ async function uploadLocked(config: Config, log: Log, options: UploadOptions): P
   }
 
   const { ready, problems } = await findReady(items, state);
-  const [today = []] = planReleases(
-    ready.map((item) => item.name),
-    uploadedNames(state),
-  );
+  const [today = []] = planReleases(ready.map((item) => item.name));
   if (expected !== undefined && !today.includes(expected)) {
     throw new ConflictError(`${expected} is no longer next in the queue. Reload and try again.`);
   }

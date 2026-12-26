@@ -19,7 +19,7 @@ The last two choices can be given once for a whole list. Every video still waits
 
 ## Two languages
 
-Every English video gets a Taglish version. Approving the English one adds it to the list, next in line. It's checked and approved like any other video. Then it goes to the queue under the same number, and both versions go out on the same day. If the Taglish one isn't approved in time, the English one goes out alone and the other joins the next day's upload.
+Every English video gets a Taglish version. Approving the English one adds it to the list, next in line. It's checked and approved like any other video. Then it goes to the queue under the same number. Two videos go out a day: the English ones first, then the Taglish ones once no English video is left. When only one English video is left, a Taglish one fills the day.
 
 YouTube gets two playlists: "The Origin of Things" and "Ang Pinagmulan ng mga Bagay (The Origin of Things, Tagalog)". Each video is added to the one in its language after its upload.
 

@@ -207,7 +207,7 @@ export async function startNext(
       topic.state = topicTransition(topic.state, { type: 'INTERRUPTED' });
     }
     // New topics first, so one that keeps failing can't use up the night.
-    // Taglish before those, because its English version may go out soon.
+    // Taglish before those, so every story is finished in both languages before a new one starts.
     const wanted = topics.filter((t) => (t.long ?? false) === long);
     const waiting = wanted.filter((t) => t.state.status === 'waiting');
     const next =
@@ -330,7 +330,7 @@ async function approve(
   });
 }
 
-// Both versions share a number, so short ones go out on the same day and long ones a day apart.
+// Both versions share a number, so it's clear which videos belong together.
 function queueName(topic: Topic, topics: Topic[], used: string[]): string {
   if (topic.taglishOf === undefined) {
     return topic.long ? nextLongName(used, topic.name) : nextQueueName(used, topic.name);

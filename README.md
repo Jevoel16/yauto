@@ -1,7 +1,7 @@
 <a id="top"></a>
 
 <h1 align="center">Yauto</h1>
-<p align="center">Makes my videos from a prompt, uploads one to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
+<p align="center">Makes my videos from a prompt, uploads two to YouTube a day, cuts Shorts and tracks progress toward monetization.</p>
 
 <p align="center">
   <a href="https://github.com/Jevoel16/yauto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Jevoel16/yauto/ci.yml?branch=main&label=CI&style=flat" alt="CI"></a>
@@ -18,14 +18,14 @@
 
 ## About
 
-I make short animated stories for my channel. I built this so I can make a week of videos in one go, drop them in a folder and have them go out one a day without opening YouTube Studio. It also tells me how far the channel is from the Partner Program thresholds. It only uploads videos I made: see [docs/growth.md](docs/growth.md) for why reuploads don't work. Design choices are in [docs/decisions.md](docs/decisions.md).
+I make short animated stories for my channel. I built this so I can make a week of videos in one go, drop them in a folder and have them go out two a day without opening YouTube Studio. It also tells me how far the channel is from the Partner Program thresholds. It only uploads videos I made: see [docs/growth.md](docs/growth.md) for why reuploads don't work. Design choices are in [docs/decisions.md](docs/decisions.md).
 
 ## Features
 
 - Makes videos of an exact length from a text scene file: animation, voice-over in English or Taglish, music ([video/](video/README.md)).
 - Makes a list of topics into videos overnight, and keeps them out of the queue until I approve each one ([docs/overnight.md](docs/overnight.md)).
 - Makes one landscape video of 8 to 15 minutes a week, with several origins as chapters. It waits for my approval too.
-- Uploads the next video in a folder each time it runs, together with its version in another language, with title, description, tags, thumbnail and an optional publish time.
+- Uploads the next two videos in a folder each time it runs, English before Taglish, with title, description, tags, thumbnail and an optional publish time.
 - Adds each upload to a YouTube playlist, and creates the playlist the first time.
 - Writes subtitles from the speech, in English or Filipino, and adds them on both sites ([docs/subtitles.md](docs/subtitles.md)).
 - Deletes the local video and the files it was made from on a later run, once YouTube has finished processing it.
@@ -101,7 +101,7 @@ Set the variables in `.env`, using `.env.example` as the template.
 
 In Claude, ask for a video, for example "make a 40-second Taglish story about a knight who's afraid of slimes", then "send it to yauto". Claude shows the title, description and thumbnail, and queues it once I say yes. For several videos at once, type `/overnight` with one topic per line and review them in the morning ([docs/overnight.md](docs/overnight.md)). To pick the theme of the next long video, save it in a text file and run `npm run dev -- topics add-long theme.txt`. Any other video works by hand:
 
-Put a video and a `.json` file with the same name in the queue folder. Files upload in name order, so number them. Files with the same number, such as `001-sea.mp4` and `001-sea-taglish.mp4`, go out on the same day. An approved long video is named `long-01-...` and goes out next to the next day's videos.
+Put a video and a `.json` file with the same name in the queue folder. Two go out a day in name order, so number them. A name ending in `-taglish`, such as `001-sea-taglish.mp4`, waits until no English video is left. An approved long video is named `long-01-...` and goes out next to the next day's videos.
 
 ```
 queue/

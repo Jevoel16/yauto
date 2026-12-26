@@ -11,16 +11,22 @@ const item = (name: string, withMeta = true): QueueItem => ({
 });
 const ready = (...names: string[]) => names.map((n) => item(n) as ReadyItem);
 
-test('toEntries gives upload slots in order, skipping items that will not upload', () => {
+test('toEntries lists what will not upload, then the rest in release order with their day', () => {
   const entries = toEntries(
-    [item('1.mp4'), item('2.mp4', false), item('3.mp4'), item('4.mp4')],
+    ['1-taglish.mp4', '1.mp4', '2.mp4', '3.mp4', '4.mp4'].map((n) => item(n, n !== '2.mp4')),
     {},
-    ready('1.mp4', '4.mp4'),
+    ready('1-taglish.mp4', '1.mp4', '4.mp4'),
     new Map([['3.mp4', 'Bad date.']]),
   );
   assert.deepEqual(
-    entries.map((e) => e.slot),
-    [0, null, null, 1],
+    entries.map((e) => [e.name, e.slot]),
+    [
+      ['2.mp4', null],
+      ['3.mp4', null],
+      ['1.mp4', 0],
+      ['4.mp4', 0],
+      ['1-taglish.mp4', 1],
+    ],
   );
 });
 

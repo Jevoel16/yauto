@@ -56,25 +56,27 @@ function fakeYouTube(
 
 afterEach(() => mock.restoreAll());
 
-test('uploads the first video, then deletes its files once YouTube has processed it', async () => {
+test('uploads the first two videos, then deletes their files once YouTube has processed it', async () => {
   const config = await setup({
     '1-recap.mp4': 'video',
     '1-recap.json': JSON.stringify({ title: 'Recap', thumbnail: '1-recap.png' }),
     '1-recap.png': 'image',
     '2-top10.mp4': 'video',
     '2-top10.json': JSON.stringify({ title: 'Top 10' }),
+    '3-finale.mp4': 'last video',
+    '3-finale.json': JSON.stringify({ title: 'Finale' }),
   });
   const fetchMock = fakeYouTube({ uploadStatus: 'processed' });
   const lines: string[] = [];
 
   await uploadNext(config, (line) => lines.push(line));
-  assert.equal(fetchMock.mock.callCount(), 3);
-  assert.equal((await readdir(config.queueDir)).length, 6);
+  assert.equal(fetchMock.mock.callCount(), 5);
+  assert.equal((await readdir(config.queueDir)).length, 8);
 
   await uploadNext(config, () => {});
   assert.deepEqual((await readdir(config.queueDir)).sort(), [
-    '2-top10.json',
-    '2-top10.mp4',
+    '3-finale.json',
+    '3-finale.mp4',
     'state.json',
   ]);
   const { file, ...saved } = (await loadState(config.queueDir))['1-recap.mp4']!;
@@ -326,12 +328,12 @@ test('running out of quota does not use up attempts', async () => {
   assert.equal(saved?.status === 'failed' && saved.attempts, 0);
 });
 
-test('both versions go out in one run, each into its playlist', async () => {
+test('two videos go out in one run, each into its playlist', async () => {
   const files: Record<string, string> = {};
   for (const [name, playlist] of [
     ['1-sea', 'Origins'],
     ['1-sea-taglish', 'Pinagmulan'],
-    ['2-moon', 'Origins'],
+    ['2-moon-taglish', 'Pinagmulan'],
   ]) {
     files[`${name}.mp4`] = `video ${name}`;
     files[`${name}.json`] = JSON.stringify({ title: name, playlist });

@@ -33,5 +33,5 @@ Open on the problem, not on a title card. Give every video its own story, scenes
 ## A schedule one person can keep
 
 - One long video a week, 8 to 15 minutes, for watch hours. [overnight.md](overnight.md#one-long-video-a-week) explains how it's made.
-- One Short a day, for new viewers.
+- Two Shorts a day, for new viewers.
 - Queue a week at a time, and let the daily task upload them.

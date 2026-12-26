@@ -14,7 +14,7 @@ import {
   type QueueState,
   type ReadyItem,
 } from '../queue/queue.ts';
-import { planReleases, uploadedNames } from '../queue/releases.ts';
+import { planReleases } from '../queue/releases.ts';
 import {
   describeOutlook,
   forecast,
@@ -40,7 +40,7 @@ export type QueueEntry = {
   state: ItemState;
   // What to fix in the metadata file. The video is skipped until then.
   problem: string | null;
-  // Days after the next run: 0 goes out on it, together with its other versions. Null when it won't upload.
+  // Days after the next run: 0 goes out on it, with the day's other videos. Null when it won't upload.
   slot: number | null;
 };
 
@@ -57,11 +57,11 @@ export function toEntries(
   ready: ReadyItem[],
   problems: Map<string, string>,
 ): QueueEntry[] {
-  const days = planReleases(
-    ready.map((item) => item.name),
-    uploadedNames(state),
-  );
-  return items.map((item) => {
+  const days = planReleases(ready.map((item) => item.name));
+  // In release order, after the ones that won't upload.
+  const order = days.flat();
+  const sorted = items.toSorted((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  return sorted.map((item) => {
     const slot = days.findIndex((names) => names.includes(item.name));
     return {
       name: item.name,
