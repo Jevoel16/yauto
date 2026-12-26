@@ -39,7 +39,7 @@ export function postNext(config: Config, log: Log, read: ReadInfo = readInfo): P
 }
 
 async function postLocked(config: Config, log: Log, read: ReadInfo): Promise<void> {
-  const { appId } = requireKeys(config);
+  requireKeys(config);
   const login = await loadLogin(config);
   if (!login) throw new AppError(NOT_CONNECTED);
   const items = await listItems(config.queueDir);
@@ -53,27 +53,26 @@ async function postLocked(config: Config, log: Log, read: ReadInfo): Promise<voi
 
   const today = await findToday(items, posts, log);
   if (today.length === 0) log('Nothing to post to Facebook.');
-  for (const item of today) await postItem({ login, appId, apply, read, log }, item);
+  for (const item of today) await postItem({ login, apply, read, log }, item);
 }
 
 type PostContext = {
   login: FacebookLogin;
-  appId: string;
   apply: Apply;
   read: ReadInfo;
   log: Log;
 };
 
 async function postItem(context: PostContext, item: ReadyItem): Promise<void> {
-  const { login, appId, apply, read, log } = context;
+  const { login, apply, read, log } = context;
   const { title, description } = await readMetadata(item.metaPath, new Date(0));
   const text = { title, description };
 
   await apply(item, { type: 'START' });
   log(`Posting ${item.name} to ${login.pageName}...`);
   let asked = false;
-  const askToPublish = async (videoId?: string) => {
-    await apply(item, { type: 'PUBLISH', ...(videoId !== undefined && { videoId }) });
+  const askToPublish = async (videoId: string) => {
+    await apply(item, { type: 'PUBLISH', videoId });
     asked = true;
   };
   try {
@@ -83,9 +82,10 @@ async function postItem(context: PostContext, item: ReadyItem): Promise<void> {
       await askToPublish(videoId);
       await publishReel(login, videoId, text);
     } else {
-      const handle = await sendVideo(login, appId, item.videoPath);
-      await askToPublish();
-      videoId = await publishVideo(login, handle, text);
+      const sent = await sendVideo(login, item.videoPath);
+      videoId = sent.videoId;
+      await askToPublish(videoId);
+      await publishVideo(login, sent.sessionId, text);
     }
     await apply(item, { type: 'ACCEPTED', videoId });
   } catch (error) {

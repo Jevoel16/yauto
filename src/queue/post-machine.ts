@@ -2,7 +2,7 @@
 export type PostState =
   | { status: 'waiting' }
   | { status: 'sending'; attempts: number }
-  // Facebook was asked to make it public. A reel already has an id here, a normal video doesn't.
+  // Facebook was asked to make it public. Posts from before December 27, 2026 may have no id.
   | { status: 'publishing'; attempts: number; videoId?: string }
   // The answer never came, so sending it again could post it twice.
   | { status: 'unsure'; videoId?: string }

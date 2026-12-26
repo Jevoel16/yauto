@@ -75,10 +75,19 @@ function fakeFacebook(
       return Response.json({ items: [{ status: { uploadStatus: 'processed' } }] });
     }
     if (url.startsWith('https://rupload.facebook.com/')) return Response.json({ success: true });
-    if (url.includes('/42/uploads')) return Response.json({ id: 'upload:1' });
-    if (url.endsWith('/upload:1')) return Response.json({ h: 'handle' });
-    if (url.startsWith('https://graph-video.'))
-      return options.publish?.() ?? Response.json({ id: 'v9' });
+    if (url.startsWith('https://graph-video.')) {
+      const phase = (body as FormData | URLSearchParams).get('upload_phase');
+      // The file is 5 bytes: Facebook asks for 3, then the last 2.
+      if (phase === 'start') {
+        const session = { upload_session_id: 's1', video_id: 'v9' };
+        return Response.json({ ...session, start_offset: '0', end_offset: '3' });
+      }
+      if (phase === 'transfer') {
+        const first = (body as FormData).get('start_offset') === '0';
+        return Response.json({ start_offset: first ? '3' : '5', end_offset: '5' });
+      }
+      return options.publish?.() ?? Response.json({ success: true });
+    }
     if (url.endsWith('/7/video_reels')) {
       if (String(body).includes('upload_phase=start')) {
         return (
@@ -117,15 +126,19 @@ test('posts a short upright video as a reel, then confirms it on the next run', 
   assert.equal(calls.length, 4);
 });
 
-test('posts a longer video through the Page videos call', async () => {
+test('posts a longer video in pieces, then publishes it', async () => {
   const config = await setup();
   const calls = fakeFacebook();
   await postNext(config, quiet, read(LONG));
+  assert.ok(calls.every((call) => call.auth === 'OAuth page'));
+  const forms = calls.map((call) => call.body as FormData | URLSearchParams);
   assert.deepEqual(
-    calls.map((call) => call.auth),
-    ['OAuth user', 'OAuth user', 'OAuth page'],
+    forms.map((form) => form.get('upload_phase')),
+    ['start', 'transfer', 'transfer', 'finish'],
   );
-  assert.equal((calls[2]!.body as FormData).get('fbuploader_video_file_chunk'), 'handle');
+  const pieces = forms.slice(1, 3).map((form) => form.get('video_file_chunk') as unknown as Blob);
+  assert.deepEqual(await Promise.all(pieces.map((piece) => piece.text())), ['vid', 'eo']);
+  assert.equal(forms[3]!.get('title'), 'A');
   assert.deepEqual(await postOfA(config), { status: 'processing', videoId: 'v9' });
 });
 

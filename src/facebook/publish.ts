@@ -1,6 +1,6 @@
 import { openAsBlob } from 'node:fs';
 import { basename, extname } from 'node:path';
-import { AppError, RetryableError, TryLaterError } from '../errors.ts';
+import { AppError } from '../errors.ts';
 import type { Language } from '../queue/subtitles.ts';
 import type { FacebookLogin } from './auth.ts';
 import { GRAPH_URL, GRAPH_VERSION, graph } from './graph.ts';
@@ -53,60 +53,71 @@ export async function publishReel(login: FacebookLogin, videoId: string, text: P
   if (answer.success === false) throw new AppError('Facebook refused to publish the reel.');
 }
 
-// Sends the bytes of a longer video. The handle it returns is only used by publishVideo.
+const videosUrl = (login: FacebookLogin) =>
+  `https://graph-video.facebook.com/${GRAPH_VERSION}/${login.pageId}/videos`;
+
+type VideoSession = {
+  upload_session_id?: string;
+  video_id?: string;
+  start_offset: string;
+  end_offset: string;
+};
+
+// Sends a longer video in the pieces Facebook asks for. Nobody can see it until publishVideo.
+// Meta's newer upload API isn't used: the Page can't publish the files it returns (error 100).
 export async function sendVideo(
   login: FacebookLogin,
-  appId: string,
   path: string,
-): Promise<string> {
-  if (login.userExpiresAt !== null && login.userExpiresAt < Date.now()) {
-    throw new TryLaterError(
-      'Your Facebook sign-in for long videos expired. Run facebook-auth again.',
-    );
-  }
+): Promise<{ videoId: string; sessionId: string }> {
   if (extname(path).toLowerCase() !== '.mp4') {
     throw new AppError('Facebook only takes .mp4 files here. Convert the video first.');
   }
   const file = await openAsBlob(path);
-  const params = new URLSearchParams({
-    file_name: basename(path),
-    file_length: String(file.size),
-    file_type: 'video/mp4',
+  let part = await graph<VideoSession>('Starting the video', videosUrl(login), login.pageToken, {
+    method: 'POST',
+    body: new URLSearchParams({ upload_phase: 'start', file_size: String(file.size) }),
   });
-  const session = await graph<{ id: string }>(
-    'Starting the video',
-    `${GRAPH_URL}/${appId}/uploads?${params}`,
-    login.userToken,
-    { method: 'POST' },
-  );
-  const sent = await graph<{ h?: string }>(
-    'Uploading the video',
-    `${GRAPH_URL}/${session.id}`,
-    login.userToken,
-    { method: 'POST', headers: { file_offset: '0' }, body: file },
-  );
-  if (!sent.h) throw new AppError('Facebook took the video but returned no file handle.');
-  return sent.h;
+  const { video_id: videoId, upload_session_id: sessionId } = part;
+  if (!videoId || !sessionId) throw new AppError('Facebook started no upload. Nothing was sent.');
+  while (part.start_offset !== part.end_offset) {
+    const from = Number(part.start_offset);
+    const form = new FormData();
+    form.set('upload_phase', 'transfer');
+    form.set('upload_session_id', sessionId);
+    form.set('start_offset', part.start_offset);
+    form.set('video_file_chunk', file.slice(from, Number(part.end_offset)), basename(path));
+    part = await graph<VideoSession>('Uploading the video', videosUrl(login), login.pageToken, {
+      method: 'POST',
+      body: form,
+    });
+    // Without this, a repeated answer would send the same piece forever.
+    if (!(Number(part.start_offset) > from)) {
+      throw new AppError('Facebook stopped taking the video halfway. Nothing was published.');
+    }
+  }
+  return { videoId, sessionId };
 }
 
 export async function publishVideo(
   login: FacebookLogin,
-  handle: string,
+  sessionId: string,
   text: PostText,
-): Promise<string> {
-  const form = new FormData();
-  form.set('title', text.title);
-  form.set('description', text.description);
-  form.set('fbuploader_video_file_chunk', handle);
-  const { id } = await graph<{ id: string }>(
+): Promise<void> {
+  const answer = await graph<{ success?: boolean }>(
     'Publishing the video',
-    `https://graph-video.facebook.com/${GRAPH_VERSION}/${login.pageId}/videos`,
+    videosUrl(login),
     login.pageToken,
-    { method: 'POST', body: form },
+    {
+      method: 'POST',
+      body: new URLSearchParams({
+        upload_phase: 'finish',
+        upload_session_id: sessionId,
+        title: text.title,
+        description: text.description,
+      }),
+    },
   );
-  // It may be live already, so this counts as no answer rather than a failure.
-  if (!id) throw new RetryableError('Facebook returned no video id.');
-  return id;
+  if (answer.success === false) throw new AppError('Facebook refused to publish the video.');
 }
 
 // Facebook calls Filipino "tl_PH".

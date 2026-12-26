@@ -46,4 +46,4 @@ While the app is in **Development** mode, only people with a role on the app see
 
 ## When the sign-in ends
 
-The Page token has no end date, but Meta can cancel it, for example after a password change. The token for videos that aren't reels lasts about 60 days. In both cases the app says to run `facebook-auth` again, and the video keeps its place.
+The Page token has no end date, but Meta can cancel it, for example after a password change. The app then says to run `facebook-auth` again, and the video keeps its place.
