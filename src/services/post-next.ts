@@ -6,6 +6,7 @@ import {
   addFacebookSubtitles,
   checkPost,
   deletePost,
+  listPageVideos,
   publishReel,
   publishVideo,
   sendReel,
@@ -192,6 +193,24 @@ export function retryPost(config: Config, name: string, log: Log): Promise<void>
     await savePosts(config.queueDir, posts);
     log(`${name} is waiting for Facebook again.`);
   });
+}
+
+export async function showPage(config: Config, log: Log): Promise<void> {
+  const login = await loadLogin(config);
+  if (!login) throw new AppError(NOT_CONNECTED);
+  const videos = await listPageVideos(login);
+  if (videos.length === 0) log(`There are no videos on ${login.pageName}.`);
+  for (const { id, title, createdAt } of videos) log(`${id}  ${createdAt.slice(0, 10)}  ${title}`);
+}
+
+// For a video posted by hand, which Yauto only knows by its id on Facebook.
+export async function removeFromPage(config: Config, videoId: string, log: Log): Promise<void> {
+  const login = await loadLogin(config);
+  if (!login) throw new AppError(NOT_CONNECTED);
+  const video = (await listPageVideos(login)).find(({ id }) => id === videoId);
+  if (!video) throw new AppError(`There is no video ${videoId} on ${login.pageName}.`);
+  await deletePost(login, videoId);
+  log(`Deleted "${video.title}" from Facebook.`);
 }
 
 // Deletes a video from the Page, or keeps one that wasn't posted yet from going there.

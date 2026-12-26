@@ -7,7 +7,14 @@ import type { Config } from '../src/config.ts';
 import { loginPath } from '../src/facebook/auth.ts';
 import { loadPosts } from '../src/queue/posts.ts';
 import { fingerprint, saveState } from '../src/queue/queue.ts';
-import { neededByFacebook, postNext, removePost, retryPost } from '../src/services/post-next.ts';
+import {
+  neededByFacebook,
+  postNext,
+  removeFromPage,
+  removePost,
+  retryPost,
+  showPage,
+} from '../src/services/post-next.ts';
 import { uploadNext } from '../src/services/upload-next.ts';
 
 afterEach(() => mock.restoreAll());
@@ -307,4 +314,24 @@ test('removing a waiting video asks Facebook nothing and keeps it off the Page',
   await removePost(config, 'a.mp4', quiet);
   await postNext(config, quiet, read(REEL));
   assert.equal(calls.length, 0);
+});
+
+test('lists the videos on the Page, and only deletes an id that is there', async () => {
+  const config = await setup();
+  const deleted: string[] = [];
+  mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      deleted.push(String(url).split('/').at(-1)!);
+      return Response.json({ success: true });
+    }
+    const reels = [{ id: '11', description: 'By hand\n\nmore', created_time: '2026-12-23T01:00' }];
+    return Response.json({ data: String(url).includes('/video_reels') ? reels : [] });
+  });
+  const lines: string[] = [];
+  await showPage(config, (line) => lines.push(line));
+  assert.deepEqual(lines, ['11  2026-12-23  By hand']);
+  await assert.rejects(removeFromPage(config, '12', quiet), /no video 12/);
+  assert.deepEqual(deleted, []);
+  await removeFromPage(config, '11', quiet);
+  assert.deepEqual(deleted, ['11']);
 });

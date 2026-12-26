@@ -132,6 +132,29 @@ export async function addFacebookSubtitles(
   if (answer.success === false) throw new AppError('Facebook refused the subtitles.');
 }
 
+export type PageVideo = { id: string; title: string; createdAt: string };
+
+type VideoList = {
+  data?: { id: string; title?: string; description?: string; created_time?: string }[];
+};
+
+// Everything on the Page, posted by Yauto or by hand. Reels and normal videos are separate lists.
+export async function listPageVideos(login: FacebookLogin): Promise<PageVideo[]> {
+  const found = new Map<string, PageVideo>();
+  for (const edge of ['videos', 'video_reels']) {
+    const { data = [] } = await graph<VideoList>(
+      'Listing the videos',
+      `${GRAPH_URL}/${login.pageId}/${edge}?fields=id,title,description,created_time&limit=100`,
+      login.pageToken,
+    );
+    for (const { id, title, description, created_time } of data) {
+      const name = title || description?.split('\n')[0] || 'no title';
+      found.set(id, { id, title: name, createdAt: created_time ?? '' });
+    }
+  }
+  return [...found.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 // Permanent: Facebook has no way to bring a deleted video back.
 export async function deletePost(login: FacebookLogin, videoId: string): Promise<void> {
   const answer = await graph<{ success?: boolean }>(

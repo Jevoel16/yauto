@@ -38,6 +38,7 @@ Each run checks on earlier posts, then posts the next video in file name order.
 - While Facebook is connected, `upload` keeps a video's files until Facebook has published it too.
 - If Facebook never answers the publish call, the video isn't sent again. Look at the Page, then run `facebook-retry <video>` if it isn't there.
 - `facebook-remove <video>` deletes a posted video from the Page for good. One that wasn't posted yet is kept off the Page, and `facebook-retry` puts it back in line. YouTube isn't affected.
+- `facebook-list` shows every video on the Page with its id. `facebook-remove <id>` deletes one that was posted by hand.
 
 ## Make the posts public
 
