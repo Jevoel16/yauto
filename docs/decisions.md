@@ -58,7 +58,7 @@
 
 - Options: a browser sign-in like the YouTube one, or pasting a token from Meta's Graph API Explorer.
 - Choice: pasting. It's done rarely, and it saves setting up a login redirect that Meta accepts from a local program.
-- Trade-off: one more manual step, repeated about every 60 days for videos that are too long for a reel.
+- Trade-off: one more manual step, repeated only when Meta cancels the token.
 
 ## Subtitles come from FFmpeg's Whisper filter
 
